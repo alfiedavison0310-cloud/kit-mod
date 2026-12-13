@@ -6,12 +6,14 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.serialization.DynamicOps;
+import com.mojang.serialization.JsonOps;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.commands.Commands;
-import net.minecraft.network.chat.ClickEvent;
-import net.minecraft.network.chat.Style;
-import net.minecraft.network.chat.TextColor;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.RegistryOps;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -26,6 +28,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 
 public class KitCraft implements ModInitializer {
@@ -42,7 +45,7 @@ public class KitCraft implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
             dispatcher.register(Commands.literal("kits")
                 .executes(ctx -> listKits(ctx.getSource().getPlayerOrException()))
-                .then(Commands.literal("create").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                .then(Commands.literal("create")
                     .then(Commands.argument("name", StringArgumentType.word())
                         .executes(ctx -> createKit(ctx.getSource().getPlayerOrException(),
                             ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name")))))
@@ -53,9 +56,9 @@ public class KitCraft implements ModInitializer {
                 .then(Commands.literal("equip")
                     .then(Commands.argument("name", StringArgumentType.word())
                         .executes(ctx -> equipKit(ctx.getSource().getPlayerOrException(),
-                            StringArgumentType.getString(ctx, "name")))))));
-        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STARTED.register(this::load);
-        net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPING.register(this::save);
+                            ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name")))))));
+        ServerLifecycleEvents.SERVER_STARTED.register(this::load);
+        ServerLifecycleEvents.SERVER_STOPPING.register(this::save);
     }
 
     private void load(MinecraftServer server) {
@@ -64,7 +67,11 @@ public class KitCraft implements ModInitializer {
         if (!Files.exists(dataFile)) return;
         try {
             JsonObject root = GSON.fromJson(Files.readString(dataFile), JsonObject.class);
-            if (root != null) for (var entry : root.entrySet()) KITS.put(entry.getKey(), entry.getValue().getAsJsonObject());
+            if (root != null) {
+                for (var entry : root.entrySet()) {
+                    if (entry.getValue().isJsonObject()) KITS.put(entry.getKey(), entry.getValue().getAsJsonObject());
+                }
+            }
         } catch (Exception e) {
             LOGGER.error("KitCraft could not load kits", e);
         }
@@ -82,50 +89,56 @@ public class KitCraft implements ModInitializer {
         }
     }
 
+    private DynamicOps<com.google.gson.JsonElement> ops(MinecraftServer server) {
+        return RegistryOps.create(JsonOps.INSTANCE, server.registryAccess());
+    }
+
     private int listKits(ServerPlayer player) {
-        player.sendSystemMessage(Component.literal("Available kits:")
-            .withStyle(s -> s.withColor(TextColor.fromRgb(0x55FFFF))));
+        player.sendSystemMessage(Component.literal("Available kits:"));
         if (KITS.isEmpty()) {
             player.sendSystemMessage(Component.literal("No kits have been created yet."));
             return Command.SINGLE_SUCCESS;
         }
         KITS.keySet().forEach(name -> player.sendSystemMessage(
-            Component.literal("• " + name + "  [EQUIP]")
-                .withStyle(Style.EMPTY.withColor(TextColor.fromRgb(0x55FF55))
-                    .withClickEvent(new ClickEvent.RunCommand("/kits equip " + name))
-                    .withUnderlined(true))));
+            Component.literal("• " + name + " — equip with /kits equip " + name)));
         return Command.SINGLE_SUCCESS;
     }
 
-    private JsonObject encodeKit(ServerPlayer player) {
+    private JsonObject encodeKit(ServerPlayer player, MinecraftServer server) {
         Inventory inv = player.getInventory();
+        DynamicOps<com.google.gson.JsonElement> ops = ops(server);
         JsonObject kit = new JsonObject();
         JsonArray items = new JsonArray();
         for (int i = 0; i < 36; i++) {
-            items.add(ItemStack.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, inv.getItem(i)).getOrThrow());
+            items.add(ItemStack.CODEC.encodeStart(ops, inv.getItem(i)).getOrThrow());
         }
         kit.add("inventory", items);
 
         JsonArray armour = new JsonArray();
         for (EquipmentSlot slot : ARMOUR_SLOTS) {
-            armour.add(ItemStack.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE,
-                player.getItemBySlot(slot)).getOrThrow());
+            armour.add(ItemStack.CODEC.encodeStart(ops, player.getItemBySlot(slot)).getOrThrow());
         }
         kit.add("armour", armour);
-        kit.add("offhand", ItemStack.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE,
+        kit.add("offhand", ItemStack.CODEC.encodeStart(ops,
             player.getItemBySlot(EquipmentSlot.OFFHAND)).getOrThrow());
         return kit;
     }
 
     private int createKit(ServerPlayer player, MinecraftServer server, String name) {
-        KITS.put(name.toLowerCase(), encodeKit(player));
-        save(server);
-        player.sendSystemMessage(Component.literal("Saved kit '" + name + "'."));
-        return Command.SINGLE_SUCCESS;
+        try {
+            KITS.put(name.toLowerCase(Locale.ROOT), encodeKit(player, server));
+            save(server);
+            player.sendSystemMessage(Component.literal("Saved kit '" + name + "'."));
+            return Command.SINGLE_SUCCESS;
+        } catch (Exception e) {
+            LOGGER.error("Could not create kit '{}'", name, e);
+            player.sendSystemMessage(Component.literal("Could not save that kit. Check the server log for the KitCraft error."));
+            return 0;
+        }
     }
 
     private int deleteKit(ServerPlayer player, MinecraftServer server, String name) {
-        if (KITS.remove(name.toLowerCase()) == null) {
+        if (KITS.remove(name.toLowerCase(Locale.ROOT)) == null) {
             player.sendSystemMessage(Component.literal("That kit does not exist."));
             return 0;
         }
@@ -134,29 +147,44 @@ public class KitCraft implements ModInitializer {
         return Command.SINGLE_SUCCESS;
     }
 
-    private int equipKit(ServerPlayer player, String name) {
-        JsonObject kit = KITS.get(name.toLowerCase());
+    private int equipKit(ServerPlayer player, MinecraftServer server, String name) {
+        JsonObject kit = KITS.get(name.toLowerCase(Locale.ROOT));
         if (kit == null) {
             player.sendSystemMessage(Component.literal("That kit does not exist."));
             return 0;
         }
 
-        Inventory inv = player.getInventory();
-        inv.clearContent();
-        JsonArray items = kit.getAsJsonArray("inventory");
-        for (int i = 0; i < Math.min(36, items.size()); i++) {
-            inv.setItem(i, ItemStack.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE, items.get(i)).getOrThrow());
-        }
+        try {
+            DynamicOps<com.google.gson.JsonElement> ops = ops(server);
+            Inventory inv = player.getInventory();
+            JsonArray items = kit.getAsJsonArray("inventory");
+            JsonArray armour = kit.getAsJsonArray("armour");
 
-        JsonArray armour = kit.getAsJsonArray("armour");
-        for (int i = 0; i < Math.min(ARMOUR_SLOTS.length, armour.size()); i++) {
-            player.setItemSlot(ARMOUR_SLOTS[i],
-                ItemStack.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE, armour.get(i)).getOrThrow());
+            ItemStack[] decodedItems = new ItemStack[36];
+            for (int i = 0; i < Math.min(36, items.size()); i++) {
+                decodedItems[i] = ItemStack.CODEC.parse(ops, items.get(i)).getOrThrow();
+            }
+            ItemStack[] decodedArmour = new ItemStack[ARMOUR_SLOTS.length];
+            for (int i = 0; i < Math.min(ARMOUR_SLOTS.length, armour.size()); i++) {
+                decodedArmour[i] = ItemStack.CODEC.parse(ops, armour.get(i)).getOrThrow();
+            }
+            ItemStack offhand = ItemStack.CODEC.parse(ops, kit.get("offhand")).getOrThrow();
+
+            inv.clearContent();
+            for (int i = 0; i < decodedItems.length; i++) {
+                if (decodedItems[i] != null) inv.setItem(i, decodedItems[i]);
+            }
+            for (int i = 0; i < decodedArmour.length; i++) {
+                if (decodedArmour[i] != null) player.setItemSlot(ARMOUR_SLOTS[i], decodedArmour[i]);
+            }
+            player.setItemSlot(EquipmentSlot.OFFHAND, offhand);
+            inv.setChanged();
+            player.sendSystemMessage(Component.literal("Equipped kit '" + name + "'."));
+            return Command.SINGLE_SUCCESS;
+        } catch (Exception e) {
+            LOGGER.error("Could not equip kit '{}'", name, e);
+            player.sendSystemMessage(Component.literal("Could not equip that kit. Check the server log for the KitCraft error."));
+            return 0;
         }
-        player.setItemSlot(EquipmentSlot.OFFHAND,
-            ItemStack.CODEC.parse(com.mojang.serialization.JsonOps.INSTANCE, kit.get("offhand")).getOrThrow());
-        inv.setChanged();
-        player.sendSystemMessage(Component.literal("Equipped kit '" + name + "'."));
-        return Command.SINGLE_SUCCESS;
     }
 }
