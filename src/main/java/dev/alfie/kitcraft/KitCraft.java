@@ -26,6 +26,7 @@ import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.Items;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.world.level.storage.LevelResource;
@@ -54,10 +55,10 @@ public class KitCraft implements ModInitializer {
     public void onInitialize() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
             dispatcher.register(Commands.literal("kits")
-                .executes(ctx -> openKitsMenu(ctx.getSource().getPlayerOrException()))
+                .executes(ctx -> openKitsMenu(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer()))
                 .then(Commands.literal("create")
                     .then(Commands.argument("name", StringArgumentType.word())
-                        .executes(ctx -> openCreateMenu(ctx.getSource().getPlayerOrException(),
+                        .executes(ctx -> openCreateMenu(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer(),
                             StringArgumentType.getString(ctx, "name")))))
                 .then(Commands.literal("delete").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
                     .then(Commands.argument("name", StringArgumentType.word())
@@ -105,11 +106,11 @@ public class KitCraft implements ModInitializer {
 
     private ItemStack named(ItemStack stack, String name) {
         ItemStack copy = stack.copy();
-        copy.setHoverName(Component.literal(name));
+        copy.set(DataComponents.CUSTOM_NAME, Component.literal(name));
         return copy;
     }
 
-    private int openKitsMenu(ServerPlayer player) {
+    private int openKitsMenu(ServerPlayer player, MinecraftServer server) {
         SimpleContainer display = new SimpleContainer(27) {
             @Override public boolean canPlaceItem(int slot, ItemStack stack) { return false; }
             @Override public boolean canTakeItem(Container container, int slot, ItemStack stack) { return false; }
@@ -121,7 +122,7 @@ public class KitCraft implements ModInitializer {
             ItemStack icon = Items.CHEST.getDefaultInstance();
             try {
                 if (entry.getValue().has("logo")) {
-                    icon = ItemStack.CODEC.parse(ops(player.getServer()), entry.getValue().get("logo")).getOrThrow();
+                    icon = ItemStack.CODEC.parse(ops(server), entry.getValue().get("logo")).getOrThrow();
                 }
             } catch (Exception e) {
                 LOGGER.warn("Could not load logo for kit '{}'", entry.getKey(), e);
@@ -134,7 +135,7 @@ public class KitCraft implements ModInitializer {
                 @Override public void clicked(int slotId, int button, ClickType clickType, Player clickedPlayer) {
                     if (slotId >= 0 && slotId < 27) {
                         if (slotId < names.size()) {
-                            equipKit(player, player.getServer(), names.get(slotId));
+                            equipKit(player, server, names.get(slotId));
                             player.closeContainer();
                         }
                         return;
@@ -145,7 +146,7 @@ public class KitCraft implements ModInitializer {
         return Command.SINGLE_SUCCESS;
     }
 
-    private int openCreateMenu(ServerPlayer player, String name) {
+    private int openCreateMenu(ServerPlayer player, MinecraftServer server, String name) {
         SimpleContainer display = new SimpleContainer(27) {
             @Override public boolean canPlaceItem(int slot, ItemStack stack) { return slot == 13; }
             @Override public boolean canTakeItem(Container container, int slot, ItemStack stack) { return slot == 13; }
@@ -170,8 +171,8 @@ public class KitCraft implements ModInitializer {
                             return;
                         }
                         try {
-                            KITS.put(name.toLowerCase(Locale.ROOT), encodeKit(serverPlayer, logo));
-                            save(serverPlayer.getServer());
+                            KITS.put(name.toLowerCase(Locale.ROOT), encodeKit(serverPlayer, server, logo));
+                            save(server);
                             display.removeItemNoUpdate(13);
                             serverPlayer.sendSystemMessage(Component.literal("Saved kit '" + name + "'."));
                             serverPlayer.closeContainer();
@@ -188,8 +189,7 @@ public class KitCraft implements ModInitializer {
         return Command.SINGLE_SUCCESS;
     }
 
-    private JsonObject encodeKit(ServerPlayer player, ItemStack logo) {
-        MinecraftServer server = player.getServer();
+    private JsonObject encodeKit(ServerPlayer player, MinecraftServer server, ItemStack logo) {
         Inventory inv = player.getInventory();
         DynamicOps<com.google.gson.JsonElement> ops = ops(server);
         JsonObject kit = new JsonObject();
