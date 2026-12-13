@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "kitcraft",
+  "version": "${version}",
+  "name": "KitCraft",
+  "description": "Create, browse and equip saved inventory kits.",
+  "authors": ["Alfie"],
+  "environment": "server",
+  "entrypoints": { "main": ["dev.alfie.kitcraft.KitCraft"] },
+  "depends": {
+    "fabricloader": ">=0.18.0",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
