@@ -171,6 +171,9 @@ public class KitCraft implements ModInitializer {
                             return;
                         }
                         try {
+                            // Return the selected logo to the player's inventory before snapshotting it,
+                            // so choosing a logo does not consume the item or remove it from the saved kit.
+                            serverPlayer.getInventory().add(logo.copy());
                             KITS.put(name.toLowerCase(Locale.ROOT), encodeKit(serverPlayer, server, logo));
                             save(server);
                             display.removeItemNoUpdate(13);
