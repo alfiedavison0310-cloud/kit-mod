@@ -13,13 +13,21 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.RegistryAccess;
-import net.minecraft.resources.RegistryOps;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.SimpleMenuProvider;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.Container;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.MenuType;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.resources.RegistryOps;
 import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,7 +35,9 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -44,11 +54,11 @@ public class KitCraft implements ModInitializer {
     public void onInitialize() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
             dispatcher.register(Commands.literal("kits")
-                .executes(ctx -> listKits(ctx.getSource().getPlayerOrException()))
+                .executes(ctx -> openKitsMenu(ctx.getSource().getPlayerOrException()))
                 .then(Commands.literal("create")
                     .then(Commands.argument("name", StringArgumentType.word())
-                        .executes(ctx -> createKit(ctx.getSource().getPlayerOrException(),
-                            ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name")))))
+                        .executes(ctx -> openCreateMenu(ctx.getSource().getPlayerOrException(),
+                            StringArgumentType.getString(ctx, "name")))))
                 .then(Commands.literal("delete").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
                     .then(Commands.argument("name", StringArgumentType.word())
                         .executes(ctx -> deleteKit(ctx.getSource().getPlayerOrException(),
@@ -93,18 +103,93 @@ public class KitCraft implements ModInitializer {
         return RegistryOps.create(JsonOps.INSTANCE, server.registryAccess());
     }
 
-    private int listKits(ServerPlayer player) {
-        player.sendSystemMessage(Component.literal("Available kits:"));
-        if (KITS.isEmpty()) {
-            player.sendSystemMessage(Component.literal("No kits have been created yet."));
-            return Command.SINGLE_SUCCESS;
+    private ItemStack named(ItemStack stack, String name) {
+        ItemStack copy = stack.copy();
+        copy.setHoverName(Component.literal(name));
+        return copy;
+    }
+
+    private int openKitsMenu(ServerPlayer player) {
+        SimpleContainer display = new SimpleContainer(27) {
+            @Override public boolean canPlaceItem(int slot, ItemStack stack) { return false; }
+            @Override public boolean canTakeItem(Container container, int slot, ItemStack stack) { return false; }
+        };
+        List<String> names = new ArrayList<>();
+        for (var entry : KITS.entrySet()) {
+            if (names.size() >= 27) break;
+            names.add(entry.getKey());
+            ItemStack icon = Items.CHEST.getDefaultInstance();
+            try {
+                if (entry.getValue().has("logo")) {
+                    icon = ItemStack.CODEC.parse(ops(player.getServer()), entry.getValue().get("logo")).getOrThrow();
+                }
+            } catch (Exception e) {
+                LOGGER.warn("Could not load logo for kit '{}'", entry.getKey(), e);
+            }
+            display.setItem(names.size() - 1, named(icon, entry.getKey() + " — click to equip"));
         }
-        KITS.keySet().forEach(name -> player.sendSystemMessage(
-            Component.literal("• " + name + " — equip with /kits equip " + name)));
+        if (names.isEmpty()) display.setItem(13, named(Items.BARRIER.getDefaultInstance(), "No kits yet"));
+        player.openMenu(new SimpleMenuProvider((id, inventory, ignored) ->
+            new ChestMenu(MenuType.GENERIC_9x3, id, inventory, display, 3) {
+                @Override public void clicked(int slotId, int button, ClickType clickType, Player clickedPlayer) {
+                    if (slotId >= 0 && slotId < 27) {
+                        if (slotId < names.size()) {
+                            equipKit(player, player.getServer(), names.get(slotId));
+                            player.closeContainer();
+                        }
+                        return;
+                    }
+                    super.clicked(slotId, button, clickType, clickedPlayer);
+                }
+            }, Component.literal("KitCraft — Kits")));
         return Command.SINGLE_SUCCESS;
     }
 
-    private JsonObject encodeKit(ServerPlayer player, MinecraftServer server) {
+    private int openCreateMenu(ServerPlayer player, String name) {
+        SimpleContainer display = new SimpleContainer(27) {
+            @Override public boolean canPlaceItem(int slot, ItemStack stack) { return slot == 13; }
+            @Override public boolean canTakeItem(Container container, int slot, ItemStack stack) { return slot == 13; }
+        };
+        for (int i = 0; i < 27; i++) {
+            display.setItem(i, named(Items.GRAY_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        }
+        display.setItem(13, ItemStack.EMPTY);
+        display.setItem(22, named(Items.LIME_DYE.getDefaultInstance(), "SAVE KIT"));
+        display.setItem(4, named(Items.NAME_TAG.getDefaultInstance(), "Kit: " + name));
+        player.openMenu(new SimpleMenuProvider((id, inventory, ignored) ->
+            new ChestMenu(MenuType.GENERIC_9x3, id, inventory, display, 3) {
+                @Override public void clicked(int slotId, int button, ClickType clickType, Player clickedPlayer) {
+                    if (slotId == 13) {
+                        super.clicked(slotId, button, clickType, clickedPlayer);
+                        return;
+                    }
+                    if (slotId == 22 && clickedPlayer instanceof ServerPlayer serverPlayer) {
+                        ItemStack logo = display.getItem(13);
+                        if (logo.isEmpty()) {
+                            serverPlayer.sendSystemMessage(Component.literal("Put an item in the logo slot first."));
+                            return;
+                        }
+                        try {
+                            KITS.put(name.toLowerCase(Locale.ROOT), encodeKit(serverPlayer, logo));
+                            save(serverPlayer.getServer());
+                            display.removeItemNoUpdate(13);
+                            serverPlayer.sendSystemMessage(Component.literal("Saved kit '" + name + "'."));
+                            serverPlayer.closeContainer();
+                        } catch (Exception e) {
+                            LOGGER.error("Could not create kit '{}'", name, e);
+                            serverPlayer.sendSystemMessage(Component.literal("Could not save that kit. Check the server log."));
+                        }
+                        return;
+                    }
+                    if (slotId >= 0 && slotId < 27) return;
+                    super.clicked(slotId, button, clickType, clickedPlayer);
+                }
+            }, Component.literal("Create Kit — " + name)));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private JsonObject encodeKit(ServerPlayer player, ItemStack logo) {
+        MinecraftServer server = player.getServer();
         Inventory inv = player.getInventory();
         DynamicOps<com.google.gson.JsonElement> ops = ops(server);
         JsonObject kit = new JsonObject();
@@ -113,28 +198,14 @@ public class KitCraft implements ModInitializer {
             items.add(ItemStack.CODEC.encodeStart(ops, inv.getItem(i)).getOrThrow());
         }
         kit.add("inventory", items);
-
         JsonArray armour = new JsonArray();
         for (EquipmentSlot slot : ARMOUR_SLOTS) {
             armour.add(ItemStack.CODEC.encodeStart(ops, player.getItemBySlot(slot)).getOrThrow());
         }
         kit.add("armour", armour);
-        kit.add("offhand", ItemStack.CODEC.encodeStart(ops,
-            player.getItemBySlot(EquipmentSlot.OFFHAND)).getOrThrow());
+        kit.add("offhand", ItemStack.CODEC.encodeStart(ops, player.getItemBySlot(EquipmentSlot.OFFHAND)).getOrThrow());
+        kit.add("logo", ItemStack.CODEC.encodeStart(ops, logo.copy()).getOrThrow());
         return kit;
-    }
-
-    private int createKit(ServerPlayer player, MinecraftServer server, String name) {
-        try {
-            KITS.put(name.toLowerCase(Locale.ROOT), encodeKit(player, server));
-            save(server);
-            player.sendSystemMessage(Component.literal("Saved kit '" + name + "'."));
-            return Command.SINGLE_SUCCESS;
-        } catch (Exception e) {
-            LOGGER.error("Could not create kit '{}'", name, e);
-            player.sendSystemMessage(Component.literal("Could not save that kit. Check the server log for the KitCraft error."));
-            return 0;
-        }
     }
 
     private int deleteKit(ServerPlayer player, MinecraftServer server, String name) {
@@ -153,13 +224,11 @@ public class KitCraft implements ModInitializer {
             player.sendSystemMessage(Component.literal("That kit does not exist."));
             return 0;
         }
-
         try {
             DynamicOps<com.google.gson.JsonElement> ops = ops(server);
             Inventory inv = player.getInventory();
             JsonArray items = kit.getAsJsonArray("inventory");
             JsonArray armour = kit.getAsJsonArray("armour");
-
             ItemStack[] decodedItems = new ItemStack[36];
             for (int i = 0; i < Math.min(36, items.size()); i++) {
                 decodedItems[i] = ItemStack.CODEC.parse(ops, items.get(i)).getOrThrow();
@@ -169,21 +238,16 @@ public class KitCraft implements ModInitializer {
                 decodedArmour[i] = ItemStack.CODEC.parse(ops, armour.get(i)).getOrThrow();
             }
             ItemStack offhand = ItemStack.CODEC.parse(ops, kit.get("offhand")).getOrThrow();
-
             inv.clearContent();
-            for (int i = 0; i < decodedItems.length; i++) {
-                if (decodedItems[i] != null) inv.setItem(i, decodedItems[i]);
-            }
-            for (int i = 0; i < decodedArmour.length; i++) {
-                if (decodedArmour[i] != null) player.setItemSlot(ARMOUR_SLOTS[i], decodedArmour[i]);
-            }
+            for (int i = 0; i < decodedItems.length; i++) if (decodedItems[i] != null) inv.setItem(i, decodedItems[i]);
+            for (int i = 0; i < decodedArmour.length; i++) if (decodedArmour[i] != null) player.setItemSlot(ARMOUR_SLOTS[i], decodedArmour[i]);
             player.setItemSlot(EquipmentSlot.OFFHAND, offhand);
             inv.setChanged();
             player.sendSystemMessage(Component.literal("Equipped kit '" + name + "'."));
             return Command.SINGLE_SUCCESS;
         } catch (Exception e) {
             LOGGER.error("Could not equip kit '{}'", name, e);
-            player.sendSystemMessage(Component.literal("Could not equip that kit. Check the server log for the KitCraft error."));
+            player.sendSystemMessage(Component.literal("Could not equip that kit. Check the server log."));
             return 0;
         }
     }
