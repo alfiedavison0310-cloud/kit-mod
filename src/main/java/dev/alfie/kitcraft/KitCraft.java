@@ -101,6 +101,8 @@ public class KitCraft implements ModInitializer {
                                 ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name"), false, true))))
                     .then(Commands.literal("list").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
                         .executes(ctx -> listRandomKits(ctx.getSource().getPlayerOrException())))
+                    .then(Commands.literal("manage").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                        .executes(ctx -> openRandomKitManager(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer())))
                     .then(Commands.literal("rarity").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
                         .then(Commands.argument("name", StringArgumentType.word())
                             .then(Commands.argument("tier", StringArgumentType.word())
@@ -634,6 +636,132 @@ public class KitCraft implements ModInitializer {
             player.sendSystemMessage(Component.literal("🎲 " + selectedTier + " random kit: " + selected.getKey()));
         }
         return equipKitData(player, server, selected.getKey(), selected.getValue());
+    }
+
+    private int openRandomKitManager(ServerPlayer player, MinecraftServer server) {
+        return openRandomKitManager(player, server, 0);
+    }
+
+    private int openRandomKitManager(ServerPlayer player, MinecraftServer server, int requestedPage) {
+        if (!player.hasPermissions(Commands.LEVEL_ADMINS)) {
+            player.sendSystemMessage(Component.literal("You do not have permission to manage Random Kits."));
+            return 0;
+        }
+        List<String> allNames = KITS.entrySet().stream()
+            .filter(entry -> isRandomKit(entry.getValue()))
+            .map(Map.Entry::getKey)
+            .sorted()
+            .toList();
+        final int firstKitSlot = 9;
+        final int pageSize = 36;
+        int pageCount = Math.max(1, (allNames.size() + pageSize - 1) / pageSize);
+        int page = Math.max(0, Math.min(requestedPage, pageCount - 1));
+        int from = page * pageSize;
+        List<String> names = new ArrayList<>(allNames.subList(from, Math.min(from + pageSize, allNames.size())));
+        SimpleContainer display = new SimpleContainer(54) {
+            @Override public boolean canPlaceItem(int slot, ItemStack stack) { return false; }
+            @Override public boolean canTakeItem(Container container, int slot, ItemStack stack) { return false; }
+        };
+        ItemStack trim = named(Items.BLACK_STAINED_GLASS_PANE.getDefaultInstance(), " ");
+        ItemStack accent = named(Items.RED_STAINED_GLASS_PANE.getDefaultInstance(), " ");
+        for (int i = 0; i < 54; i++) display.setItem(i, trim.copy());
+        for (int i = 0; i < 9; i++) display.setItem(i, accent.copy());
+        display.setItem(1, named(Items.NETHER_STAR.getDefaultInstance(), "RANDOM KIT MANAGEMENT"));
+        display.setItem(4, named(Items.REDSTONE.getDefaultInstance(), "INO ARMOURY • ADMIN"));
+        display.setItem(7, named(Items.PAPER.getDefaultInstance(), "Click a kit to cycle rarity"));
+        for (int i = 0; i < names.size(); i++) {
+            String kitName = names.get(i);
+            JsonObject kit = KITS.get(kitName);
+            String rarity = kit.has("rarity") ? kit.get("rarity").getAsString() : "Basic";
+            ItemStack icon = Items.CHEST.getDefaultInstance();
+            try {
+                if (kit.has("logo")) icon = ItemStack.CODEC.parse(ops(server), kit.get("logo")).getOrThrow();
+            } catch (Exception e) {
+                LOGGER.warn("Could not load random-kit icon for '{}'", kitName, e);
+            }
+            display.setItem(firstKitSlot + i, named(icon,
+                kitName + " • " + rarity + " • Click: change rarity • Shift-click: delete"));
+        }
+        if (allNames.isEmpty()) {
+            display.setItem(22, named(Items.BARRIER.getDefaultInstance(), "No Random Kits yet"));
+        }
+        for (int i = 45; i < 54; i++) display.setItem(i, accent.copy());
+        display.setItem(45, named(Items.ARROW.getDefaultInstance(), "Previous page"));
+        display.setItem(47, named(Items.WRITABLE_BOOK.getDefaultInstance(), "Create with /kit random create <name>"));
+        display.setItem(49, named(Items.COMPASS.getDefaultInstance(),
+            "Random Kits: " + allNames.size() + " • Page " + (page + 1) + "/" + pageCount));
+        display.setItem(51, named(Items.PAPER.getDefaultInstance(), "Shift-click a kit, then confirm deletion"));
+        display.setItem(53, named(Items.ARROW.getDefaultInstance(), "Next page"));
+        player.openMenu(new SimpleMenuProvider((id, inventory, ignored) ->
+            new ChestMenu(MenuType.GENERIC_9x6, id, inventory, display, 6) {
+                @Override public void clicked(int slotId, int button, ClickType clickType, Player clickedPlayer) {
+                    if (slotId >= 0 && slotId < 54) {
+                        if (slotId == 45 && page > 0) {
+                            openRandomKitManager(player, server, page - 1);
+                            return;
+                        }
+                        if (slotId == 53 && page + 1 < pageCount) {
+                            openRandomKitManager(player, server, page + 1);
+                            return;
+                        }
+                        int index = slotId - firstKitSlot;
+                        if (index >= 0 && index < names.size()) {
+                            String kitName = names.get(index);
+                            if (clickType == ClickType.QUICK_MOVE) {
+                                openRandomKitDeleteConfirm(player, server, kitName, page);
+                            } else {
+                                JsonObject kit = KITS.get(kitName);
+                                if (kit != null && isRandomKit(kit)) {
+                                    String current = kit.has("rarity") ? kit.get("rarity").getAsString() : "Basic";
+                                    List<String> tiers = new ArrayList<>(RANDOM_RARITY_WEIGHTS.keySet());
+                                    int next = (tiers.indexOf(current) + 1) % tiers.size();
+                                    kit.addProperty("rarity", tiers.get(next));
+                                    save(server);
+                                    player.sendSystemMessage(Component.literal("Set '" + kitName + "' to " + tiers.get(next) + "."));
+                                }
+                                openRandomKitManager(player, server, page);
+                            }
+                        }
+                        return;
+                    }
+                    super.clicked(slotId, button, clickType, clickedPlayer);
+                }
+            }, Component.literal("Ino Armoury — Random Kit Manager • Page " + (page + 1))));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int openRandomKitDeleteConfirm(ServerPlayer player, MinecraftServer server, String name, int returnPage) {
+        SimpleContainer display = new SimpleContainer(27) {
+            @Override public boolean canPlaceItem(int slot, ItemStack stack) { return false; }
+            @Override public boolean canTakeItem(Container container, int slot, ItemStack stack) { return false; }
+        };
+        ItemStack black = named(Items.BLACK_STAINED_GLASS_PANE.getDefaultInstance(), " ");
+        for (int i = 0; i < 27; i++) display.setItem(i, black.copy());
+        display.setItem(4, named(Items.BARRIER.getDefaultInstance(), "DELETE RANDOM KIT?"));
+        display.setItem(11, named(Items.RED_CONCRETE.getDefaultInstance(), "CONFIRM DELETE: " + name));
+        display.setItem(15, named(Items.LIME_CONCRETE.getDefaultInstance(), "CANCEL"));
+        player.openMenu(new SimpleMenuProvider((id, inventory, ignored) ->
+            new ChestMenu(MenuType.GENERIC_9x3, id, inventory, display, 3) {
+                @Override public void clicked(int slotId, int button, ClickType clickType, Player clickedPlayer) {
+                    if (slotId == 11) {
+                        JsonObject kit = KITS.get(name.toLowerCase(Locale.ROOT));
+                        if (kit != null && isRandomKit(kit)) {
+                            KITS.remove(name.toLowerCase(Locale.ROOT));
+                            save(server);
+                            player.sendSystemMessage(Component.literal("Deleted Random Kit '" + name + "'."));
+                        }
+                        openRandomKitManager(player, server, returnPage);
+                        return;
+                    }
+                    if (slotId == 15) {
+                        openRandomKitManager(player, server, returnPage);
+                        return;
+                    }
+                    if (slotId >= 0 && slotId < 27) return;
+                    super.clicked(slotId, button, clickType, clickedPlayer);
+                }
+            }, Component.literal("Confirm Random Kit deletion")));
+        return Command.SINGLE_SUCCESS;
     }
 
     private int listRandomKits(ServerPlayer player) {
