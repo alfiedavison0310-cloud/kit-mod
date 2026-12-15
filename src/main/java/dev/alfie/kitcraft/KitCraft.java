@@ -117,10 +117,23 @@ public class KitCraft implements ModInitializer {
     }
 
     private int openKitsMenu(ServerPlayer player, MinecraftServer server) {
-        // Six-row layout: a decorative header, four rows of kit buttons, and a footer.
+        return openKitsMenu(player, server, 0);
+    }
+
+    private int openKitsMenu(ServerPlayer player, MinecraftServer server, int requestedPage) {
+        // A six-row chest is Minecraft's largest standard chest menu.
+        // The four middle rows hold 36 kits; the top and bottom rows are navigation.
         final int menuSize = 54;
         final int firstKitSlot = 9;
         final int kitSlotCount = 36;
+        List<String> allNames = new ArrayList<>(KITS.keySet());
+        int pageCount = Math.max(1, (allNames.size() + kitSlotCount - 1) / kitSlotCount);
+        int page = Math.max(0, Math.min(requestedPage, pageCount - 1));
+        int fromIndex = page * kitSlotCount;
+        List<String> names = new ArrayList<>(
+            allNames.subList(fromIndex, Math.min(fromIndex + kitSlotCount, allNames.size()))
+        );
+
         SimpleContainer display = new SimpleContainer(menuSize) {
             @Override public boolean canPlaceItem(int slot, ItemStack stack) { return false; }
             @Override public boolean canTakeItem(Container container, int slot, ItemStack stack) { return false; }
@@ -129,35 +142,72 @@ public class KitCraft implements ModInitializer {
         ItemStack trim = named(Items.GRAY_STAINED_GLASS_PANE.getDefaultInstance(), " ");
         for (int i = 0; i < menuSize; i++) display.setItem(i, trim.copy());
 
-        // Give the top row a clear title and the bottom row a small help panel.
-        display.setItem(4, named(Items.BOOK.getDefaultInstance(), "KITCRAFT"));
-        display.setItem(49, named(Items.PAPER.getDefaultInstance(),
-            "Select a kit to equip it. Use /kits create <name> to make a kit."));
+        // Header
+        display.setItem(0, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        display.setItem(1, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        display.setItem(2, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        display.setItem(3, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        display.setItem(4, named(Items.NETHER_STAR.getDefaultInstance(), "KITCRAFT"));
+        display.setItem(5, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        display.setItem(6, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        display.setItem(7, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        display.setItem(8, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
 
-        List<String> names = new ArrayList<>();
-        for (var entry : KITS.entrySet()) {
-            if (names.size() >= kitSlotCount) break;
-            names.add(entry.getKey());
+        for (int i = 0; i < names.size(); i++) {
+            String kitName = names.get(i);
+            JsonObject kitData = KITS.get(kitName);
             ItemStack icon = Items.CHEST.getDefaultInstance();
             try {
-                if (entry.getValue().has("logo")) {
-                    icon = ItemStack.CODEC.parse(ops(server), entry.getValue().get("logo")).getOrThrow();
+                if (kitData != null && kitData.has("logo")) {
+                    icon = ItemStack.CODEC.parse(ops(server), kitData.get("logo")).getOrThrow();
                 }
             } catch (Exception e) {
-                LOGGER.warn("Could not load logo for kit '{}'", entry.getKey(), e);
+                LOGGER.warn("Could not load logo for kit '{}'", kitName, e);
             }
-            display.setItem(firstKitSlot + names.size() - 1,
-                named(icon, entry.getKey() + " — click to equip"));
+            display.setItem(firstKitSlot + i,
+                named(icon, kitName + "  •  Click to equip"));
         }
 
-        if (names.isEmpty()) {
-            display.setItem(22, named(Items.BARRIER.getDefaultInstance(), "No kits yet"));
+        if (allNames.isEmpty()) {
+            display.setItem(22, named(Items.BARRIER.getDefaultInstance(), "No kits created yet"));
+        }
+
+        // Footer controls
+        display.setItem(45, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        display.setItem(46, named(Items.PAPER.getDefaultInstance(), "Use /kits create <name> to create a kit"));
+        display.setItem(47, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        display.setItem(48, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        display.setItem(49, named(Items.MAP.getDefaultInstance(),
+            "Page " + (page + 1) + " of " + pageCount + "  •  " + allNames.size() + " kits"));
+        display.setItem(50, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        display.setItem(51, named(Items.CLOCK.getDefaultInstance(), "Random kit"));
+        display.setItem(52, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        display.setItem(53, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+
+        if (page > 0) {
+            display.setItem(45, named(Items.ARROW.getDefaultInstance(), "Previous page"));
+        }
+        if (page + 1 < pageCount) {
+            display.setItem(53, named(Items.ARROW.getDefaultInstance(), "Next page"));
         }
 
         player.openMenu(new SimpleMenuProvider((id, inventory, ignored) ->
             new ChestMenu(MenuType.GENERIC_9x6, id, inventory, display, 6) {
                 @Override public void clicked(int slotId, int button, ClickType clickType, Player clickedPlayer) {
                     if (slotId >= 0 && slotId < menuSize) {
+                        if (slotId == 45 && page > 0) {
+                            openKitsMenu(player, server, page - 1);
+                            return;
+                        }
+                        if (slotId == 53 && page + 1 < pageCount) {
+                            openKitsMenu(player, server, page + 1);
+                            return;
+                        }
+                        if (slotId == 51 && !KITS.isEmpty()) {
+                            equipRandomKit(player, server);
+                            player.closeContainer();
+                            return;
+                        }
                         int kitIndex = slotId - firstKitSlot;
                         if (kitIndex >= 0 && kitIndex < names.size()) {
                             equipKit(player, server, names.get(kitIndex));
@@ -167,7 +217,7 @@ public class KitCraft implements ModInitializer {
                     }
                     super.clicked(slotId, button, clickType, clickedPlayer);
                 }
-            }, Component.literal("KitCraft — Kits")));
+            }, Component.literal("KitCraft — Kits • Page " + (page + 1))));
         return Command.SINGLE_SUCCESS;
     }
 
