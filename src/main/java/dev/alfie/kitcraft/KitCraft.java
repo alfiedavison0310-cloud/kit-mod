@@ -67,7 +67,13 @@ public class KitCraft implements ModInitializer {
                 .then(Commands.literal("equip")
                     .then(Commands.argument("name", StringArgumentType.word())
                         .executes(ctx -> equipKit(ctx.getSource().getPlayerOrException(),
-                            ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name")))))));
+                            ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name")))))
+                .then(Commands.literal("random")
+                    .executes(ctx -> equipRandomKit(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer())))
+                .then(Commands.literal("all").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                    .then(Commands.argument("name", StringArgumentType.word())
+                        .executes(ctx -> equipKitToEveryone(ctx.getSource().getPlayerOrException(),
+                            ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name"))))));
         ServerLifecycleEvents.SERVER_STARTED.register(this::load);
         ServerLifecycleEvents.SERVER_STOPPING.register(this::save);
     }
@@ -209,6 +215,33 @@ public class KitCraft implements ModInitializer {
         kit.add("offhand", ItemStack.CODEC.encodeStart(ops, player.getItemBySlot(EquipmentSlot.OFFHAND)).getOrThrow());
         kit.add("logo", ItemStack.CODEC.encodeStart(ops, logo.copy()).getOrThrow());
         return kit;
+    }
+
+    private int equipRandomKit(ServerPlayer player, MinecraftServer server) {
+        if (KITS.isEmpty()) {
+            player.sendSystemMessage(Component.literal("There are no kits to choose from yet."));
+            return 0;
+        }
+        List<String> names = new ArrayList<>(KITS.keySet());
+        String selected = names.get(server.overworld().random.nextInt(names.size()));
+        player.sendSystemMessage(Component.literal("Randomly selected kit: " + selected));
+        return equipKit(player, server, selected);
+    }
+
+    private int equipKitToEveryone(ServerPlayer actor, MinecraftServer server, String name) {
+        if (!KITS.containsKey(name.toLowerCase(Locale.ROOT))) {
+            actor.sendSystemMessage(Component.literal("That kit does not exist."));
+            return 0;
+        }
+        List<ServerPlayer> onlinePlayers = server.getPlayerList().getPlayers();
+        for (ServerPlayer target : onlinePlayers) {
+            equipKit(target, server, name);
+        }
+        server.getPlayerList().broadcastSystemMessage(
+            Component.literal(actor.getGameProfile().getName() + " equipped kit '" + name + "' to everyone online."),
+            false
+        );
+        return Command.SINGLE_SUCCESS;
     }
 
     private int deleteKit(ServerPlayer player, MinecraftServer server, String name) {
