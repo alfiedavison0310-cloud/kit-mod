@@ -16,6 +16,7 @@ import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.NameAndId;
 import net.minecraft.world.SimpleMenuProvider;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.Container;
@@ -60,6 +61,11 @@ public class KitCraft implements ModInitializer {
     private static final Map<String, Long> KIT_EQUIP_COUNTS = new HashMap<>();
     private static final Map<UUID, Set<String>> FAVOURITES = new HashMap<>();
 
+    private static boolean isOperator(net.minecraft.commands.CommandSourceStack source) {
+        return source.getEntity() instanceof ServerPlayer player
+            && source.getServer().getPlayerList().isOp(new NameAndId(player.getGameProfile()));
+    }
+
     @Override
     public void onInitialize() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
@@ -69,13 +75,13 @@ public class KitCraft implements ModInitializer {
                     .then(Commands.argument("name", StringArgumentType.word())
                         .executes(ctx -> openCreateMenu(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer(),
                             StringArgumentType.getString(ctx, "name")))))
-                .then(Commands.literal("hidden").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                .then(Commands.literal("hidden").requires(KitCraft::isOperator)
                     .executes(ctx -> openHiddenKitsMenu(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer()))
                     .then(Commands.literal("create")
                         .then(Commands.argument("name", StringArgumentType.word())
                             .executes(ctx -> openCreateMenu(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer(),
                                 StringArgumentType.getString(ctx, "name"), true)))))
-                .then(Commands.literal("delete").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                .then(Commands.literal("delete").requires(KitCraft::isOperator)
                     .then(Commands.argument("name", StringArgumentType.word())
                         .executes(ctx -> deleteKit(ctx.getSource().getPlayerOrException(),
                             ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name")))))
@@ -83,7 +89,7 @@ public class KitCraft implements ModInitializer {
                     .then(Commands.argument("name", StringArgumentType.word())
                         .executes(ctx -> equipKit(ctx.getSource().getPlayerOrException(),
                             ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name")))))
-                .then(Commands.literal("category").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                .then(Commands.literal("category").requires(KitCraft::isOperator)
                     .then(Commands.argument("name", StringArgumentType.word())
                         .then(Commands.argument("category", StringArgumentType.word())
                             .executes(ctx -> setKitCategory(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer(),
@@ -95,20 +101,20 @@ public class KitCraft implements ModInitializer {
                             StringArgumentType.getString(ctx, "name")))))
                 .then(Commands.literal("random")
                     .executes(ctx -> equipRandomKit(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer()))
-                    .then(Commands.literal("create").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                    .then(Commands.literal("create").requires(KitCraft::isOperator)
                         .then(Commands.argument("name", StringArgumentType.word())
                             .executes(ctx -> openCreateMenu(ctx.getSource().getPlayerOrException(),
                                 ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name"), false, true))))
-                    .then(Commands.literal("list").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                    .then(Commands.literal("list").requires(KitCraft::isOperator)
                         .executes(ctx -> listRandomKits(ctx.getSource().getPlayerOrException())))
-                    .then(Commands.literal("manage").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                    .then(Commands.literal("manage").requires(KitCraft::isOperator)
                         .executes(ctx -> openRandomKitManager(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer())))
-                    .then(Commands.literal("rarity").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                    .then(Commands.literal("rarity").requires(KitCraft::isOperator)
                         .then(Commands.argument("name", StringArgumentType.word())
                             .then(Commands.argument("tier", StringArgumentType.word())
                                 .executes(ctx -> setRandomRarity(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer(),
                                     StringArgumentType.getString(ctx, "name"), StringArgumentType.getString(ctx, "tier")))))))
-                .then(Commands.literal("all").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                .then(Commands.literal("all").requires(KitCraft::isOperator)
                     .then(Commands.argument("name", StringArgumentType.word())
                         .executes(ctx -> equipKitToEveryone(ctx.getSource().getPlayerOrException(),
                             ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name")))))));
@@ -643,7 +649,7 @@ public class KitCraft implements ModInitializer {
     }
 
     private int openRandomKitManager(ServerPlayer player, MinecraftServer server, int requestedPage) {
-        if (!server.getPlayerList().isOp(player.getGameProfile())) {
+        if (!server.getPlayerList().isOp(new NameAndId(player.getGameProfile()))) {
             player.sendSystemMessage(Component.literal("You do not have permission to manage Random Kits."));
             return 0;
         }
