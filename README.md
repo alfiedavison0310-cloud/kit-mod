@@ -1,6 +1,6 @@
 # Ino Armoury
 
-A red-and-black Fabric mod for Minecraft 1.21.11 that gives players a polished kit library for simulator fights. The mod currently runs server-side; single-player support is a planned follow-up and is not yet verified.
+A red-and-black Fabric mod for Minecraft 1.21.11 that gives players a polished kit library for simulator fights. The mod supports dedicated servers and single-player integrated worlds (confirmed by user testing).
 
 ## Player commands
 
@@ -18,7 +18,7 @@ A red-and-black Fabric mod for Minecraft 1.21.11 that gives players a polished k
 - `/kit hidden` — open the hidden-kit library.
 - `/kit hidden create <name>` — create a kit that is only shown in the hidden library.
 - `/kit random create <name>` — create a kit specifically for the random pool. Only admins can add kits to this pool.
-- `/kit random list` — list kits in the random pool.
+- `/kit random list` — list kits in the random pool.\n- `/kit random rarity <name> <tier>` — assign Basic, Uncommon, Rare, Epic, Legendary or Divine rarity to a random kit.
 - `/kit all <name>` — equip a kit to everyone online.
 
 ## GUI features
@@ -28,7 +28,7 @@ A red-and-black Fabric mod for Minecraft 1.21.11 that gives players a polished k
 - Dedicated Equip and Back controls in the preview.
 - Favourites using shift-click.
 - Hidden kits in a separate admin-only library.
-- Random kit button uses only kits created by admins for the random pool; ordinary saved kits are never selected.
+- Random kit button uses only kits created by admins for the random pool; ordinary saved kits are never selected.\n- Weighted rarity odds: Basic 50%, Uncommon 20%, Rare 15%, Epic 10%, Legendary 4.5%, Divine 0.5%. If a tier has no kits, its chance is redistributed proportionally across tiers that contain kits.\n- Legendary rewards are announced to everyone in gold; Divine rewards are announced to everyone in red.
 
 ## Data
 
