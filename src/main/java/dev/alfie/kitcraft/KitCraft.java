@@ -643,7 +643,7 @@ public class KitCraft implements ModInitializer {
     }
 
     private int openRandomKitManager(ServerPlayer player, MinecraftServer server, int requestedPage) {
-        if (!player.hasPermissions(Commands.LEVEL_ADMINS)) {
+        if (!server.getPlayerList().isOp(player.getGameProfile())) {
             player.sendSystemMessage(Component.literal("You do not have permission to manage Random Kits."));
             return 0;
         }
