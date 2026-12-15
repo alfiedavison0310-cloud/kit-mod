@@ -7,7 +7,7 @@
   "authors": [
     "Alfie"
   ],
-  "environment": "server",
+  "environment": "*",
   "entrypoints": {
     "main": [
       "dev.alfie.kitcraft.KitCraft"
