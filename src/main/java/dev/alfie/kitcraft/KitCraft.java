@@ -94,7 +94,13 @@ public class KitCraft implements ModInitializer {
                         .executes(ctx -> showStats(ctx.getSource().getPlayerOrException(),
                             StringArgumentType.getString(ctx, "name")))))
                 .then(Commands.literal("random")
-                    .executes(ctx -> equipRandomKit(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer())))
+                    .executes(ctx -> equipRandomKit(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer()))
+                    .then(Commands.literal("create").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                        .then(Commands.argument("name", StringArgumentType.word())
+                            .executes(ctx -> openCreateMenu(ctx.getSource().getPlayerOrException(),
+                                ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name"), false, true))))
+                    .then(Commands.literal("list").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                        .executes(ctx -> listRandomKits(ctx.getSource().getPlayerOrException()))))
                 .then(Commands.literal("all").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
                     .then(Commands.argument("name", StringArgumentType.word())
                         .executes(ctx -> equipKitToEveryone(ctx.getSource().getPlayerOrException(),
@@ -256,7 +262,7 @@ public class KitCraft implements ModInitializer {
         final int firstKitSlot = 9;
         final int kitSlotCount = 36;
         List<String> allNames = new ArrayList<>(KITS.keySet());
-        allNames.removeIf(name -> isHidden(KITS.get(name)) != hiddenOnly);
+        allNames.removeIf(name -> isHidden(KITS.get(name)) != hiddenOnly || isRandomKit(KITS.get(name)));
         if (favouritesOnly) allNames.removeIf(name -> !favourites(player).contains(name));
         if (!"All".equals(categoryFilter)) allNames.removeIf(name -> !categoryOf(KITS.get(name)).equals(categoryFilter));
         int pageCount = Math.max(1, (allNames.size() + kitSlotCount - 1) / kitSlotCount);
@@ -386,6 +392,10 @@ public class KitCraft implements ModInitializer {
     }
 
     private int openCreateMenu(ServerPlayer player, MinecraftServer server, String name, boolean hidden) {
+        return openCreateMenu(player, server, name, hidden, false);
+    }
+
+    private int openCreateMenu(ServerPlayer player, MinecraftServer server, String name, boolean hidden, boolean randomKit) {
         SimpleContainer display = new SimpleContainer(27) {
             @Override public boolean canPlaceItem(int slot, ItemStack stack) { return slot == 13; }
             @Override public boolean canTakeItem(Container container, int slot, ItemStack stack) { return slot == 13; }
@@ -423,12 +433,15 @@ public class KitCraft implements ModInitializer {
                             serverPlayer.getInventory().add(logo.copy());
                             JsonObject savedKit = encodeKit(serverPlayer, server, logo);
                             if (hidden) savedKit.addProperty("hidden", true);
+                            if (randomKit) savedKit.addProperty("random", true);
                             KITS.put(name.toLowerCase(Locale.ROOT), savedKit);
                             save(server);
                             display.removeItemNoUpdate(13);
-                            serverPlayer.sendSystemMessage(Component.literal(hidden
-                                ? "Saved hidden kit '" + name + "'. It will not appear in /kits."
-                                : "Saved kit '" + name + "'."));
+                            serverPlayer.sendSystemMessage(Component.literal(randomKit
+                                ? "Saved random-pool kit '" + name + "'. Admins can manage it with /kits random list."
+                                : (hidden
+                                    ? "Saved hidden kit '" + name + "'. It will not appear in /kits."
+                                    : "Saved kit '" + name + "'.")));
                             serverPlayer.closeContainer();
                         } catch (Exception e) {
                             LOGGER.error("Could not create kit '{}'", name, e);
@@ -439,7 +452,7 @@ public class KitCraft implements ModInitializer {
                     if (slotId >= 0 && slotId < 27) return;
                     super.clicked(slotId, button, clickType, clickedPlayer);
                 }
-            }, Component.literal("Create Kit — " + name)));
+            }, Component.literal((randomKit ? "Create Random Kit — " : "Create Kit — ") + name)));
         return Command.SINGLE_SUCCESS;
     }
 
@@ -476,64 +489,27 @@ public class KitCraft implements ModInitializer {
     }
 
     private int equipRandomKit(ServerPlayer player, MinecraftServer server) {
-        var random = server.overworld().random;
-        DynamicOps<com.google.gson.JsonElement> registryOps = ops(server);
-        JsonObject kit = new JsonObject();
-        JsonArray inventory = new JsonArray();
-
-        // Generate directly from Minecraft item pools; saved kits are never read.
-        net.minecraft.world.item.Item[] weapons = {
-            Items.WOODEN_SWORD, Items.STONE_SWORD, Items.IRON_SWORD, Items.DIAMOND_SWORD,
-            Items.NETHERITE_SWORD, Items.IRON_AXE, Items.DIAMOND_AXE, Items.TRIDENT, Items.MACE
-        };
-        net.minecraft.world.item.Item[] ranged = {
-            Items.BOW, Items.CROSSBOW, Items.TRIDENT, Items.SNOWBALL, Items.EGG, Items.WIND_CHARGE
-        };
-        net.minecraft.world.item.Item[] utility = {
-            Items.ENDER_PEARL, Items.COBWEB, Items.WATER_BUCKET, Items.LAVA_BUCKET,
-            Items.SHIELD, Items.FIREWORK_ROCKET, Items.GOLDEN_APPLE, Items.GOLDEN_CARROT,
-            Items.COOKED_BEEF, Items.TNT, Items.OBSIDIAN, Items.EXPERIENCE_BOTTLE
-        };
-        net.minecraft.world.item.Item[] helmets = {
-            Items.LEATHER_HELMET, Items.CHAINMAIL_HELMET, Items.IRON_HELMET,
-            Items.DIAMOND_HELMET, Items.NETHERITE_HELMET
-        };
-        net.minecraft.world.item.Item[][] armourBySlot = {
-            { Items.LEATHER_BOOTS, Items.CHAINMAIL_BOOTS, Items.IRON_BOOTS, Items.DIAMOND_BOOTS, Items.NETHERITE_BOOTS },
-            { Items.LEATHER_LEGGINGS, Items.CHAINMAIL_LEGGINGS, Items.IRON_LEGGINGS, Items.DIAMOND_LEGGINGS, Items.NETHERITE_LEGGINGS },
-            { Items.LEATHER_CHESTPLATE, Items.CHAINMAIL_CHESTPLATE, Items.IRON_CHESTPLATE, Items.DIAMOND_CHESTPLATE, Items.NETHERITE_CHESTPLATE },
-            helmets
-        };
-        int tier = random.nextInt(helmets.length);
-
-        for (int slot = 0; slot < 36; slot++) {
-            ItemStack stack = ItemStack.EMPTY;
-            if (slot == 0) {
-                stack = new ItemStack(weapons[random.nextInt(weapons.length)]);
-            } else if (slot < 12 && random.nextInt(100) < 72) {
-                net.minecraft.world.item.Item item = random.nextBoolean()
-                    ? ranged[random.nextInt(ranged.length)] : utility[random.nextInt(utility.length)];
-                int amount = item == Items.ENDER_PEARL || item == Items.SNOWBALL || item == Items.EGG
-                    || item == Items.WIND_CHARGE || item == Items.GOLDEN_CARROT
-                    || item == Items.COOKED_BEEF || item == Items.FIREWORK_ROCKET
-                    ? 4 + random.nextInt(13) : 1 + random.nextInt(4);
-                stack = new ItemStack(item, Math.min(amount, item.getDefaultMaxStackSize()));
-            }
-            inventory.add(encodeStack(registryOps, stack));
+        List<Map.Entry<String, JsonObject>> pool = KITS.entrySet().stream()
+            .filter(entry -> isRandomKit(entry.getValue()))
+            .toList();
+        if (pool.isEmpty()) {
+            player.sendSystemMessage(Component.literal("No admin-created random kits are available yet."));
+            return 0;
         }
-        kit.add("inventory", inventory);
+        var selected = pool.get(server.overworld().random.nextInt(pool.size()));
+        player.sendSystemMessage(Component.literal("🎲 Random kit: " + selected.getKey()));
+        return equipKitData(player, server, selected.getKey(), selected.getValue());
+    }
 
-        JsonArray armour = new JsonArray();
-        for (int slot = 0; slot < ARMOUR_SLOTS.length; slot++) {
-            armour.add(encodeStack(registryOps, new ItemStack(armourBySlot[slot][tier])));
-        }
-        kit.add("armour", armour);
-        ItemStack offhand = random.nextBoolean() ? new ItemStack(Items.SHIELD)
-            : new ItemStack(Items.TOTEM_OF_UNDYING);
-        kit.add("offhand", encodeStack(registryOps, offhand));
-
-        player.sendSystemMessage(Component.literal("🎲 Generated a random loadout!"));
-        return equipKitData(player, server, "Random Loadout", kit);
+    private int listRandomKits(ServerPlayer player) {
+        List<String> names = KITS.entrySet().stream()
+            .filter(entry -> isRandomKit(entry.getValue()))
+            .map(Map.Entry::getKey)
+            .toList();
+        player.sendSystemMessage(Component.literal(names.isEmpty()
+            ? "No random-pool kits yet. Create one with /kits random create <name>."
+            : "Admin random-kit pool (" + names.size() + "): " + String.join(", ", names)));
+        return Command.SINGLE_SUCCESS;
     }
 
     private int equipKitToEveryone(ServerPlayer actor, MinecraftServer server, String name) {
@@ -552,6 +528,11 @@ public class KitCraft implements ModInitializer {
         return Command.SINGLE_SUCCESS;
     }
 
+
+    private boolean isRandomKit(JsonObject kit) {
+        return kit != null && kit.has("random") && kit.get("random").isJsonPrimitive()
+            && kit.get("random").getAsBoolean();
+    }
 
     private boolean isHidden(JsonObject kit) {
         return kit != null && kit.has("hidden") && kit.get("hidden").isJsonPrimitive()
