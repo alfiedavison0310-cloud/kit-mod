@@ -287,14 +287,146 @@ public class KitCraft implements ModInitializer {
     }
 
     private int equipRandomKit(ServerPlayer player, MinecraftServer server) {
-        if (KITS.isEmpty()) {
+        Map<String, JsonObject> secretKits = createSecretKits(server);
+        List<Map.Entry<String, JsonObject>> choices = new ArrayList<>();
+        for (var entry : KITS.entrySet()) choices.add(entry);
+        for (var entry : secretKits.entrySet()) choices.add(entry);
+
+        if (choices.isEmpty()) {
             player.sendSystemMessage(Component.literal("There are no kits to choose from yet."));
             return 0;
         }
-        List<String> names = new ArrayList<>(KITS.keySet());
-        String selected = names.get(server.overworld().random.nextInt(names.size()));
-        player.sendSystemMessage(Component.literal("Randomly selected kit: " + selected));
-        return equipKit(player, server, selected);
+
+        var selected = choices.get(server.overworld().random.nextInt(choices.size()));
+        boolean secret = secretKits.containsKey(selected.getKey());
+        player.sendSystemMessage(Component.literal(
+            secret ? "✨ Secret kit discovered: " + selected.getKey() + "!" :
+                "Randomly selected kit: " + selected.getKey()
+        ));
+        return equipKitData(player, server, selected.getKey(), selected.getValue());
+    }
+
+    // These built-in kits are generated in memory only: they are never saved to kits.json
+    // and are deliberately excluded from the /kits menu.
+    private Map<String, JsonObject> createSecretKits(MinecraftServer server) {
+        Map<String, JsonObject> secret = new LinkedHashMap<>();
+
+        ItemStack[] slots;
+        ItemStack[] armour;
+
+        slots = new ItemStack[36];
+        slots[0] = new ItemStack(Items.DIAMOND_SWORD);
+        slots[1] = new ItemStack(Items.ENDER_PEARL, 8);
+        slots[2] = new ItemStack(Items.GOLDEN_APPLE, 4);
+        slots[3] = new ItemStack(Items.COBWEB, 16);
+        armour = armour(Items.DIAMOND_BOOTS, Items.DIAMOND_LEGGINGS, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_HELMET);
+        secret.put("Shadow Striker", secretKit(server, slots, armour, new ItemStack(Items.SHIELD)));
+
+        slots = new ItemStack[36];
+        slots[0] = new ItemStack(Items.BOW);
+        slots[1] = new ItemStack(Items.ARROW, 64);
+        slots[2] = new ItemStack(Items.IRON_SWORD);
+        slots[3] = new ItemStack(Items.COOKED_BEEF, 16);
+        armour = armour(Items.CHAINMAIL_BOOTS, Items.CHAINMAIL_LEGGINGS, Items.CHAINMAIL_CHESTPLATE, Items.CHAINMAIL_HELMET);
+        secret.put("Sky Ranger", secretKit(server, slots, armour, ItemStack.EMPTY));
+
+        slots = new ItemStack[36];
+        slots[0] = new ItemStack(Items.IRON_SWORD);
+        slots[1] = new ItemStack(Items.GOLDEN_APPLE, 8);
+        slots[2] = new ItemStack(Items.COOKED_BEEF, 32);
+        slots[3] = new ItemStack(Items.IRON_BLOCK, 32);
+        armour = armour(Items.IRON_BOOTS, Items.IRON_LEGGINGS, Items.IRON_CHESTPLATE, Items.IRON_HELMET);
+        secret.put("Iron Fortress", secretKit(server, slots, armour, new ItemStack(Items.SHIELD)));
+
+        slots = new ItemStack[36];
+        slots[0] = new ItemStack(Items.TRIDENT);
+        slots[1] = new ItemStack(Items.FISHING_ROD);
+        slots[2] = new ItemStack(Items.GOLDEN_CARROT, 16);
+        slots[3] = new ItemStack(Items.WATER_BUCKET);
+        armour = armour(Items.DIAMOND_BOOTS, Items.IRON_LEGGINGS, Items.DIAMOND_CHESTPLATE, Items.IRON_HELMET);
+        secret.put("Tide Caller", secretKit(server, slots, armour, new ItemStack(Items.SHIELD)));
+
+        slots = new ItemStack[36];
+        slots[0] = new ItemStack(Items.CROSSBOW);
+        slots[1] = new ItemStack(Items.ARROW, 64);
+        slots[2] = new ItemStack(Items.FIREWORK_ROCKET, 16);
+        slots[3] = new ItemStack(Items.STONE_SWORD);
+        armour = armour(Items.IRON_BOOTS, Items.IRON_LEGGINGS, Items.CHAINMAIL_CHESTPLATE, Items.IRON_HELMET);
+        secret.put("Bolt Specialist", secretKit(server, slots, armour, new ItemStack(Items.SHIELD)));
+
+        slots = new ItemStack[36];
+        slots[0] = new ItemStack(Items.DIAMOND_AXE);
+        slots[1] = new ItemStack(Items.DIAMOND_PICKAXE);
+        slots[2] = new ItemStack(Items.COBBLED_DEEPSLATE, 64);
+        slots[3] = new ItemStack(Items.GOLDEN_APPLE, 4);
+        slots[4] = new ItemStack(Items.IRON_SWORD);
+        armour = armour(Items.IRON_BOOTS, Items.IRON_LEGGINGS, Items.IRON_CHESTPLATE, Items.IRON_HELMET);
+        secret.put("Battle Builder", secretKit(server, slots, armour, ItemStack.EMPTY));
+
+        slots = new ItemStack[36];
+        slots[0] = new ItemStack(Items.DIAMOND_SWORD);
+        slots[1] = new ItemStack(Items.ENDER_PEARL, 16);
+        slots[2] = new ItemStack(Items.CHORUS_FRUIT, 16);
+        slots[3] = new ItemStack(Items.OBSIDIAN, 16);
+        armour = armour(Items.DIAMOND_BOOTS, Items.DIAMOND_LEGGINGS, Items.IRON_CHESTPLATE, Items.DIAMOND_HELMET);
+        secret.put("Ender Nomad", secretKit(server, slots, armour, new ItemStack(Items.TOTEM_OF_UNDYING)));
+
+        slots = new ItemStack[36];
+        slots[0] = new ItemStack(Items.SNOWBALL, 32);
+        slots[1] = new ItemStack(Items.BOW);
+        slots[2] = new ItemStack(Items.ARROW, 64);
+        slots[3] = new ItemStack(Items.IRON_SWORD);
+        armour = armour(Items.IRON_BOOTS, Items.IRON_LEGGINGS, Items.IRON_CHESTPLATE, Items.CHAINMAIL_HELMET);
+        secret.put("Snow Scout", secretKit(server, slots, armour, ItemStack.EMPTY));
+
+        slots = new ItemStack[36];
+        slots[0] = new ItemStack(Items.NETHERITE_SWORD);
+        slots[1] = new ItemStack(Items.GOLDEN_APPLE, 8);
+        slots[2] = new ItemStack(Items.ENDER_PEARL, 8);
+        slots[3] = new ItemStack(Items.TOTEM_OF_UNDYING);
+        armour = armour(Items.NETHERITE_BOOTS, Items.NETHERITE_LEGGINGS, Items.NETHERITE_CHESTPLATE, Items.NETHERITE_HELMET);
+        secret.put("Hidden Champion", secretKit(server, slots, armour, new ItemStack(Items.SHIELD)));
+
+        slots = new ItemStack[36];
+        slots[0] = new ItemStack(Items.MACE);
+        slots[1] = new ItemStack(Items.WIND_CHARGE, 16);
+        slots[2] = new ItemStack(Items.GOLDEN_APPLE, 4);
+        slots[3] = new ItemStack(Items.IRON_SWORD);
+        armour = armour(Items.DIAMOND_BOOTS, Items.IRON_LEGGINGS, Items.DIAMOND_CHESTPLATE, Items.IRON_HELMET);
+        secret.put("Breeze Brawler", secretKit(server, slots, armour, new ItemStack(Items.SHIELD)));
+
+        return secret;
+    }
+
+    private ItemStack[] armour(net.minecraft.world.item.Item boots,
+                               net.minecraft.world.item.Item leggings,
+                               net.minecraft.world.item.Item chestplate,
+                               net.minecraft.world.item.Item helmet) {
+        return new ItemStack[] {
+            new ItemStack(boots), new ItemStack(leggings),
+            new ItemStack(chestplate), new ItemStack(helmet)
+        };
+    }
+
+    private JsonObject secretKit(MinecraftServer server, ItemStack[] inventory,
+                                 ItemStack[] armour, ItemStack offhand) {
+        DynamicOps<com.google.gson.JsonElement> registryOps = ops(server);
+        JsonObject kit = new JsonObject();
+        JsonArray items = new JsonArray();
+        for (int i = 0; i < 36; i++) {
+            ItemStack stack = i < inventory.length && inventory[i] != null
+                ? inventory[i] : ItemStack.EMPTY;
+            items.add(ItemStack.CODEC.encodeStart(registryOps, stack).getOrThrow());
+        }
+        kit.add("inventory", items);
+        JsonArray armourItems = new JsonArray();
+        for (int i = 0; i < ARMOUR_SLOTS.length; i++) {
+            ItemStack stack = i < armour.length && armour[i] != null ? armour[i] : ItemStack.EMPTY;
+            armourItems.add(ItemStack.CODEC.encodeStart(registryOps, stack).getOrThrow());
+        }
+        kit.add("armour", armourItems);
+        kit.add("offhand", ItemStack.CODEC.encodeStart(registryOps, offhand).getOrThrow());
+        return kit;
     }
 
     private int equipKitToEveryone(ServerPlayer actor, MinecraftServer server, String name) {
@@ -329,6 +461,10 @@ public class KitCraft implements ModInitializer {
             player.sendSystemMessage(Component.literal("That kit does not exist."));
             return 0;
         }
+        return equipKitData(player, server, name, kit);
+    }
+
+    private int equipKitData(ServerPlayer player, MinecraftServer server, String name, JsonObject kit) {
         try {
             DynamicOps<com.google.gson.JsonElement> ops = ops(server);
             Inventory inv = player.getInventory();
