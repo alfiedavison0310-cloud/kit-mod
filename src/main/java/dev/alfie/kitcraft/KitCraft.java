@@ -72,6 +72,11 @@ public class KitCraft implements ModInitializer {
                     .then(Commands.argument("name", StringArgumentType.word())
                         .executes(ctx -> openCreateMenu(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer(),
                             StringArgumentType.getString(ctx, "name")))))
+                .then(Commands.literal("hidden").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                    .then(Commands.literal("create")
+                        .then(Commands.argument("name", StringArgumentType.word())
+                            .executes(ctx -> openCreateMenu(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer(),
+                                StringArgumentType.getString(ctx, "name"), true)))))
                 .then(Commands.literal("delete").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
                     .then(Commands.argument("name", StringArgumentType.word())
                         .executes(ctx -> deleteKit(ctx.getSource().getPlayerOrException(),
@@ -278,6 +283,7 @@ public class KitCraft implements ModInitializer {
         final int firstKitSlot = 9;
         final int kitSlotCount = 36;
         List<String> allNames = new ArrayList<>(KITS.keySet());
+        allNames.removeIf(name -> isHidden(KITS.get(name)));
         if (favouritesOnly) allNames.removeIf(name -> !favourites(player).contains(name));
         if (!"All".equals(categoryFilter)) allNames.removeIf(name -> !categoryOf(KITS.get(name)).equals(categoryFilter));
         int pageCount = Math.max(1, (allNames.size() + kitSlotCount - 1) / kitSlotCount);
@@ -400,6 +406,10 @@ public class KitCraft implements ModInitializer {
     }
 
     private int openCreateMenu(ServerPlayer player, MinecraftServer server, String name) {
+        return openCreateMenu(player, server, name, false);
+    }
+
+    private int openCreateMenu(ServerPlayer player, MinecraftServer server, String name, boolean hidden) {
         SimpleContainer display = new SimpleContainer(27) {
             @Override public boolean canPlaceItem(int slot, ItemStack stack) { return slot == 13; }
             @Override public boolean canTakeItem(Container container, int slot, ItemStack stack) { return slot == 13; }
@@ -427,10 +437,14 @@ public class KitCraft implements ModInitializer {
                             // Return the selected logo to the player's inventory before snapshotting it,
                             // so choosing a logo does not consume the item or remove it from the saved kit.
                             serverPlayer.getInventory().add(logo.copy());
-                            KITS.put(name.toLowerCase(Locale.ROOT), encodeKit(serverPlayer, server, logo));
+                            JsonObject savedKit = encodeKit(serverPlayer, server, logo);
+                            if (hidden) savedKit.addProperty("hidden", true);
+                            KITS.put(name.toLowerCase(Locale.ROOT), savedKit);
                             save(server);
                             display.removeItemNoUpdate(13);
-                            serverPlayer.sendSystemMessage(Component.literal("Saved kit '" + name + "'."));
+                            serverPlayer.sendSystemMessage(Component.literal(hidden
+                                ? "Saved hidden kit '" + name + "'. It will not appear in /kits."
+                                : "Saved kit '" + name + "'."));
                             serverPlayer.closeContainer();
                         } catch (Exception e) {
                             LOGGER.error("Could not create kit '{}'", name, e);
@@ -479,8 +493,12 @@ public class KitCraft implements ModInitializer {
 
     private int equipRandomKit(ServerPlayer player, MinecraftServer server) {
         Map<String, JsonObject> secretKits = createSecretKits(server);
-        List<Map.Entry<String, JsonObject>> regular = new ArrayList<>(KITS.entrySet());
+        List<Map.Entry<String, JsonObject>> regular = new ArrayList<>();
         List<Map.Entry<String, JsonObject>> secret = new ArrayList<>(secretKits.entrySet());
+        for (var entry : KITS.entrySet()) {
+            if (isHidden(entry.getValue())) secret.add(entry);
+            else regular.add(entry);
+        }
 
         if (regular.isEmpty() && secret.isEmpty()) {
             player.sendSystemMessage(Component.literal("There are no kits to choose from yet."));
@@ -491,7 +509,7 @@ public class KitCraft implements ModInitializer {
         List<Map.Entry<String, JsonObject>> choices = chooseSecret ? secret : regular;
         if (choices.isEmpty()) choices = regular.isEmpty() ? secret : regular;
         var selected = choices.get(server.overworld().random.nextInt(choices.size()));
-        boolean secret = secretKits.containsKey(selected.getKey());
+        boolean secret = isHidden(selected.getValue()) || secretKits.containsKey(selected.getKey());
         player.sendSystemMessage(Component.literal(
             secret ? "✨ Secret kit discovered: " + selected.getKey() + "!" :
                 "Randomly selected kit: " + selected.getKey()
@@ -638,6 +656,11 @@ public class KitCraft implements ModInitializer {
         return Command.SINGLE_SUCCESS;
     }
 
+
+    private boolean isHidden(JsonObject kit) {
+        return kit != null && kit.has("hidden") && kit.get("hidden").isJsonPrimitive()
+            && kit.get("hidden").getAsBoolean();
+    }
 
     private String categoryOf(JsonObject kit) {
         if (kit == null || !kit.has("category") || !kit.get("category").isJsonPrimitive()) return "Custom";
