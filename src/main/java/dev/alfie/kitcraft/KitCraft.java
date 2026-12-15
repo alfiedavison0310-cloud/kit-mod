@@ -229,7 +229,7 @@ public class KitCraft implements ModInitializer {
         // Footer controls
         display.setItem(45, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
         display.setItem(46, named(Items.PAPER.getDefaultInstance(), "Use /kits create <name> to create a kit"));
-        display.setItem(47, named(favouritesOnly ? Items.NETHER_STAR.getDefaultInstance() : Items.GOLDEN_STAR.getDefaultInstance(),
+        display.setItem(47, named(favouritesOnly ? Items.NETHER_STAR.getDefaultInstance() : Items.GOLD_INGOT.getDefaultInstance(),
             favouritesOnly ? "Show all kits" : "Show favourite kits"));
         display.setItem(48, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
         display.setItem(49, named(Items.MAP.getDefaultInstance(),
@@ -270,7 +270,7 @@ public class KitCraft implements ModInitializer {
                         int kitIndex = slotId - firstKitSlot;
                         if (kitIndex >= 0 && kitIndex < names.size()) {
                             String kitName = names.get(kitIndex);
-                            if (clickType == ClickType.SHIFT_LEFT || clickType == ClickType.SHIFT_RIGHT) {
+                            if (clickType == ClickType.QUICK_MOVE) {
                                 Set<String> saved = favourites(player);
                                 if (!saved.add(kitName)) {
                                     saved.remove(kitName);
