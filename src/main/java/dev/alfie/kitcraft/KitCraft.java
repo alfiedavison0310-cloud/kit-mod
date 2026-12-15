@@ -46,8 +46,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.Map;
 
-public class KitCraft implements ModInitializer {
-    private static final Logger LOGGER = LoggerFactory.getLogger("KitCraft");
+public class Ino Armoury implements ModInitializer {
+    private static final Logger LOGGER = LoggerFactory.getLogger("InoArmoury");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Map<String, JsonObject> KITS = new LinkedHashMap<>();
     private static final List<String> KIT_CATEGORIES = List.of("All", "PvP", "Ranged", "Tank", "Special", "Custom");
@@ -63,7 +63,7 @@ public class KitCraft implements ModInitializer {
     @Override
     public void onInitialize() {
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
-            dispatcher.register(Commands.literal("kits")
+            dispatcher.register(Commands.literal("kit")
                 .executes(ctx -> openKitsMenu(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer()))
                 .then(Commands.literal("create")
                     .then(Commands.argument("name", StringArgumentType.word())
@@ -109,8 +109,25 @@ public class KitCraft implements ModInitializer {
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> { save(server); saveFavourites(); saveStats(); });
     }
 
+    private void migrateLegacyFile(Path oldFile, Path newFile) {
+        if (Files.exists(newFile) || !Files.exists(oldFile)) return;
+        try {
+            Files.createDirectories(newFile.getParent());
+            Files.copy(oldFile, newFile);
+            LOGGER.info("Migrated legacy kit data from {}", oldFile);
+        } catch (IOException e) {
+            LOGGER.error("Could not migrate legacy kit data from {}", oldFile, e);
+        }
+    }
+
     private void load(MinecraftServer server) {
-        dataFile = server.getWorldPath(LevelResource.ROOT).resolve("data/kitcraft/kits.json");
+        Path worldData = server.getWorldPath(LevelResource.ROOT).resolve("data");
+        Path legacyData = worldData.resolve("kitcraft");
+        Path currentData = worldData.resolve("inoarmoury");
+        migrateLegacyFile(legacyData.resolve("kits.json"), currentData.resolve("kits.json"));
+        migrateLegacyFile(legacyData.resolve("favourites.json"), currentData.resolve("favourites.json"));
+        migrateLegacyFile(legacyData.resolve("stats.json"), currentData.resolve("stats.json"));
+        dataFile = currentData.resolve("kits.json");
         KITS.clear();
         favouritesFile = dataFile.getParent().resolve("favourites.json");
         statsFile = dataFile.getParent().resolve("stats.json");
@@ -123,7 +140,7 @@ public class KitCraft implements ModInitializer {
                     }
                 }
             } catch (Exception e) {
-                LOGGER.error("KitCraft could not load kits", e);
+                LOGGER.error("Ino Armoury could not load kits", e);
             }
         }
         KIT_EQUIP_COUNTS.clear();
@@ -136,7 +153,7 @@ public class KitCraft implements ModInitializer {
                     }
                 }
             } catch (Exception e) {
-                LOGGER.error("KitCraft could not load kit statistics", e);
+                LOGGER.error("Ino Armoury could not load kit statistics", e);
             }
         }
         FAVOURITES.clear();
@@ -155,7 +172,7 @@ public class KitCraft implements ModInitializer {
                     }
                 }
             } catch (Exception e) {
-                LOGGER.error("KitCraft could not load favourites", e);
+                LOGGER.error("Ino Armoury could not load favourites", e);
             }
         }
     }
@@ -168,7 +185,7 @@ public class KitCraft implements ModInitializer {
             KITS.forEach(root::add);
             Files.writeString(dataFile, GSON.toJson(root));
         } catch (IOException e) {
-            LOGGER.error("KitCraft could not save kits", e);
+            LOGGER.error("Ino Armoury could not save kits", e);
         }
     }
 
@@ -184,7 +201,7 @@ public class KitCraft implements ModInitializer {
             });
             Files.writeString(favouritesFile, GSON.toJson(root));
         } catch (IOException e) {
-            LOGGER.error("KitCraft could not save favourites", e);
+            LOGGER.error("Ino Armoury could not save favourites", e);
         }
     }
 
@@ -200,7 +217,7 @@ public class KitCraft implements ModInitializer {
             KIT_EQUIP_COUNTS.forEach(root::addProperty);
             Files.writeString(statsFile, GSON.toJson(root));
         } catch (IOException e) {
-            LOGGER.error("KitCraft could not save kit statistics", e);
+            LOGGER.error("Ino Armoury could not save kit statistics", e);
         }
     }
 
@@ -211,7 +228,7 @@ public class KitCraft implements ModInitializer {
             player.sendSystemMessage(Component.literal("Kit statistics — " + requestedName + ": " + count + " equips."));
             return Command.SINGLE_SUCCESS;
         }
-        player.sendSystemMessage(Component.literal("§6KitCraft statistics — most equipped kits"));
+        player.sendSystemMessage(Component.literal("§6Ino Armoury statistics — most equipped kits"));
         List<Map.Entry<String, Long>> ranking = new ArrayList<>(KIT_EQUIP_COUNTS.entrySet());
         ranking.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
         if (ranking.isEmpty()) {
@@ -278,7 +295,7 @@ public class KitCraft implements ModInitializer {
         };
 
         ItemStack trim = named(Items.BLACK_STAINED_GLASS_PANE.getDefaultInstance(), " ");
-        ItemStack accent = named((hiddenOnly ? Items.PURPLE_STAINED_GLASS_PANE : Items.CYAN_STAINED_GLASS_PANE).getDefaultInstance(), " ");
+        ItemStack accent = named(Items.RED_STAINED_GLASS_PANE.getDefaultInstance(), " ");
         for (int i = 0; i < menuSize; i++) display.setItem(i, trim.copy());
 
         // Branded header with a distinct accent for the hidden-kit collection.
@@ -287,7 +304,7 @@ public class KitCraft implements ModInitializer {
         display.setItem(3, named(Items.DIAMOND.getDefaultInstance(), "KITCRAFT"));
         display.setItem(4, named(Items.NETHER_STAR.getDefaultInstance(), hiddenOnly ? "✦ HIDDEN KITS ✦" : "✦ CHOOSE YOUR KIT ✦"));
         display.setItem(5, named(Items.EMERALD.getDefaultInstance(), names.size() + " kits on this page"));
-        display.setItem(7, named(Items.AMETHYST_SHARD.getDefaultInstance(), "Click a kit to equip"));
+        display.setItem(7, named(Items.AMETHYST_SHARD.getDefaultInstance(), "Click a kit to preview"));
 
         for (int i = 0; i < names.size(); i++) {
             String kitName = names.get(i);
@@ -316,7 +333,7 @@ public class KitCraft implements ModInitializer {
         for (int i = 45; i < 54; i++) display.setItem(i, accent.copy());
         display.setItem(45, named(Items.ARROW.getDefaultInstance(), "Previous page"));
         display.setItem(46, named(Items.WRITABLE_BOOK.getDefaultInstance(),
-            hiddenOnly ? "Create a hidden kit with /kits hidden create <name>" : "Create a kit with /kits create <name>"));
+            hiddenOnly ? "Create a hidden kit with /kit hidden create <name>" : "Create a kit with /kit create <name>"));
         display.setItem(47, named(favouritesOnly ? Items.NETHER_STAR.getDefaultInstance() : Items.GOLD_INGOT.getDefaultInstance(),
             favouritesOnly ? "★ Showing favourites • Click for all" : "☆ Click to show favourites"));
         display.setItem(48, named(Items.ENCHANTED_BOOK.getDefaultInstance(), "Category filter: " + categoryFilter + " • Click to cycle"));
@@ -324,8 +341,8 @@ public class KitCraft implements ModInitializer {
             (hiddenOnly ? "Hidden collection" : (favouritesOnly ? "Favourite kits" : "All kits"))
                 + " • " + allNames.size() + " kits • Page " + (page + 1) + "/" + pageCount));
         display.setItem(50, named(Items.PAPER.getDefaultInstance(), "Shift-click any kit to favourite it"));
-        display.setItem(51, named(Items.ENDER_EYE.getDefaultInstance(), "🎲 Generate a random loadout"));
-        display.setItem(52, named(Items.PAPER.getDefaultInstance(), "Click a kit to equip it"));
+        display.setItem(51, named(Items.ENDER_EYE.getDefaultInstance(), "🎲 Choose a random kit"));
+        display.setItem(52, named(Items.PAPER.getDefaultInstance(), "Click a kit to preview it"));
         display.setItem(53, named(Items.ARROW.getDefaultInstance(), "Next page"));
 
         if (page > 0) {
@@ -375,15 +392,75 @@ public class KitCraft implements ModInitializer {
                                 saveFavourites();
                                 openKitsMenu(player, server, page, favouritesOnly, categoryFilter, hiddenOnly);
                             } else {
-                                equipKit(player, server, kitName);
-                                player.closeContainer();
+                                openKitPreview(player, server, kitName, hiddenOnly);
                             }
                         }
                         return;
                     }
                     super.clicked(slotId, button, clickType, clickedPlayer);
                 }
-            }, Component.literal(hiddenOnly ? "KitCraft — Hidden Kits • Page " + (page + 1) : "KitCraft — Kits • Page " + (page + 1))));
+            }, Component.literal(hiddenOnly ? "Ino Armoury — Hidden Kits • Page " + (page + 1) : "Ino Armoury — Kits • Page " + (page + 1))));
+        return Command.SINGLE_SUCCESS;
+    }
+
+    private int openKitPreview(ServerPlayer player, MinecraftServer server, String name, boolean hiddenOnly) {
+        JsonObject kit = KITS.get(name.toLowerCase(Locale.ROOT));
+        if (kit == null) {
+            player.sendSystemMessage(Component.literal("That kit no longer exists."));
+            return 0;
+        }
+        SimpleContainer display = new SimpleContainer(54) {
+            @Override public boolean canPlaceItem(int slot, ItemStack stack) { return false; }
+            @Override public boolean canTakeItem(Container container, int slot, ItemStack stack) { return false; }
+        };
+        ItemStack black = named(Items.BLACK_STAINED_GLASS_PANE.getDefaultInstance(), " ");
+        ItemStack red = named(Items.RED_STAINED_GLASS_PANE.getDefaultInstance(), " ");
+        for (int i = 0; i < 54; i++) display.setItem(i, black.copy());
+        for (int i = 0; i < 9; i++) display.setItem(i, red.copy());
+        display.setItem(0, named(Items.BOOK.getDefaultInstance(), "KIT PREVIEW"));
+        display.setItem(4, named(Items.NETHER_STAR.getDefaultInstance(), "§c§l" + name.toUpperCase(Locale.ROOT)));
+        display.setItem(8, named(Items.PAPER.getDefaultInstance(), "Category: " + categoryOf(kit)));
+        try {
+            DynamicOps<com.google.gson.JsonElement> registryOps = ops(server);
+            JsonArray armour = kit.getAsJsonArray("armour");
+            int[] armourSlots = {20, 21, 22, 23};
+            for (int i = 0; i < Math.min(armour.size(), armourSlots.length); i++) {
+                ItemStack stack = decodeStack(registryOps, armour.get(i));
+                if (!stack.isEmpty()) display.setItem(armourSlots[i], stack);
+            }
+            ItemStack offhand = decodeStack(registryOps, kit.get("offhand"));
+            if (!offhand.isEmpty()) display.setItem(24, offhand);
+            JsonArray kitInventory = kit.getAsJsonArray("inventory");
+            for (int i = 0; i < Math.min(36, kitInventory.size()); i++) {
+                ItemStack stack = decodeStack(registryOps, kitInventory.get(i));
+                if (!stack.isEmpty()) display.setItem(9 + i, stack);
+            }
+        } catch (Exception e) {
+            LOGGER.error("Could not build preview for kit '{}'", name, e);
+            player.sendSystemMessage(Component.literal("Could not preview that kit. Check the server log."));
+            return 0;
+        }
+        for (int i = 45; i < 54; i++) display.setItem(i, red.copy());
+        display.setItem(47, named(Items.ARROW.getDefaultInstance(), "Back to kit library"));
+        display.setItem(49, named(Items.EMERALD_BLOCK.getDefaultInstance(), "EQUIP THIS KIT"));
+        display.setItem(51, named(Items.PAPER.getDefaultInstance(), "Preview only — your inventory is unchanged"));
+        player.openMenu(new SimpleMenuProvider((id, inventoryView, ignored) ->
+            new ChestMenu(MenuType.GENERIC_9x6, id, inventoryView, display, 6) {
+                @Override public void clicked(int slotId, int button, ClickType clickType, Player clickedPlayer) {
+                    if (slotId == 47) {
+                        if (hiddenOnly) openHiddenKitsMenu(player, server);
+                        else openKitsMenu(player, server);
+                        return;
+                    }
+                    if (slotId == 49) {
+                        equipKit(player, server, name);
+                        player.closeContainer();
+                        return;
+                    }
+                    if (slotId >= 0 && slotId < 54) return;
+                    super.clicked(slotId, button, clickType, clickedPlayer);
+                }
+            }, Component.literal("Ino Armoury — Preview: " + name)));
         return Command.SINGLE_SUCCESS;
     }
 
@@ -401,12 +478,12 @@ public class KitCraft implements ModInitializer {
             @Override public boolean canTakeItem(Container container, int slot, ItemStack stack) { return slot == 13; }
         };
         for (int i = 0; i < 27; i++) {
-            display.setItem(i, named(Items.GRAY_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+            display.setItem(i, named(Items.BLACK_STAINED_GLASS_PANE.getDefaultInstance(), " "));
         }
         display.setItem(13, ItemStack.EMPTY);
         display.setItem(22, named(Items.EMERALD_BLOCK.getDefaultInstance(), "✓ SAVE KIT"));
         display.setItem(4, named(Items.NAME_TAG.getDefaultInstance(), "✦ Kit: " + name));
-        display.setItem(10, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        display.setItem(10, named(Items.RED_STAINED_GLASS_PANE.getDefaultInstance(), " "));
         display.setItem(11, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
         display.setItem(12, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
         display.setItem(14, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
@@ -438,9 +515,9 @@ public class KitCraft implements ModInitializer {
                             save(server);
                             display.removeItemNoUpdate(13);
                             serverPlayer.sendSystemMessage(Component.literal(randomKit
-                                ? "Saved random-pool kit '" + name + "'. Admins can manage it with /kits random list."
+                                ? "Saved random-pool kit '" + name + "'. Admins can manage it with /kit random list."
                                 : (hidden
-                                    ? "Saved hidden kit '" + name + "'. It will not appear in /kits."
+                                    ? "Saved hidden kit '" + name + "'. It will not appear in /kit."
                                     : "Saved kit '" + name + "'.")));
                             serverPlayer.closeContainer();
                         } catch (Exception e) {
@@ -507,7 +584,7 @@ public class KitCraft implements ModInitializer {
             .map(Map.Entry::getKey)
             .toList();
         player.sendSystemMessage(Component.literal(names.isEmpty()
-            ? "No random-pool kits yet. Create one with /kits random create <name>."
+            ? "No random-pool kits yet. Create one with /kit random create <name>."
             : "Admin random-kit pool (" + names.size() + "): " + String.join(", ", names)));
         return Command.SINGLE_SUCCESS;
     }
