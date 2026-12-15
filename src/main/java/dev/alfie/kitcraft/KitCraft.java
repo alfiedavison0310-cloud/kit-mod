@@ -93,6 +93,8 @@ public class KitCraft implements ModInitializer {
                     .then(Commands.argument("name", StringArgumentType.word())
                         .executes(ctx -> showStats(ctx.getSource().getPlayerOrException(),
                             StringArgumentType.getString(ctx, "name")))))
+                .then(Commands.literal("random")
+                    .executes(ctx -> equipRandomKit(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer())))
                 .then(Commands.literal("all").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
                     .then(Commands.argument("name", StringArgumentType.word())
                         .executes(ctx -> equipKitToEveryone(ctx.getSource().getPlayerOrException(),
@@ -316,7 +318,7 @@ public class KitCraft implements ModInitializer {
             (hiddenOnly ? "Hidden collection" : (favouritesOnly ? "Favourite kits" : "All kits"))
                 + " • " + allNames.size() + " kits • Page " + (page + 1) + "/" + pageCount));
         display.setItem(50, named(Items.PAPER.getDefaultInstance(), "Shift-click any kit to favourite it"));
-        display.setItem(51, named(Items.BOOK.getDefaultInstance(), "Choose a kit from the list above"));
+        display.setItem(51, named(Items.ENDER_EYE.getDefaultInstance(), "🎲 Generate a random loadout"));
         display.setItem(52, named(Items.PAPER.getDefaultInstance(), "Click a kit to equip it"));
         display.setItem(53, named(Items.ARROW.getDefaultInstance(), "Next page"));
 
@@ -337,6 +339,11 @@ public class KitCraft implements ModInitializer {
                         }
                         if (slotId == 53 && page + 1 < pageCount) {
                             openKitsMenu(player, server, page + 1, favouritesOnly, categoryFilter, hiddenOnly);
+                            return;
+                        }
+                        if (slotId == 51) {
+                            equipRandomKit(player, server);
+                            player.closeContainer();
                             return;
                         }
                         if (slotId == 47) {
@@ -466,6 +473,67 @@ public class KitCraft implements ModInitializer {
             return ItemStack.EMPTY;
         }
         return ItemStack.CODEC.parse(ops, data).getOrThrow();
+    }
+
+    private int equipRandomKit(ServerPlayer player, MinecraftServer server) {
+        var random = server.overworld().random;
+        DynamicOps<com.google.gson.JsonElement> registryOps = ops(server);
+        JsonObject kit = new JsonObject();
+        JsonArray inventory = new JsonArray();
+
+        // Generate directly from Minecraft item pools; saved kits are never read.
+        net.minecraft.world.item.Item[] weapons = {
+            Items.WOODEN_SWORD, Items.STONE_SWORD, Items.IRON_SWORD, Items.DIAMOND_SWORD,
+            Items.NETHERITE_SWORD, Items.IRON_AXE, Items.DIAMOND_AXE, Items.TRIDENT, Items.MACE
+        };
+        net.minecraft.world.item.Item[] ranged = {
+            Items.BOW, Items.CROSSBOW, Items.TRIDENT, Items.SNOWBALL, Items.EGG, Items.WIND_CHARGE
+        };
+        net.minecraft.world.item.Item[] utility = {
+            Items.ENDER_PEARL, Items.COBWEB, Items.WATER_BUCKET, Items.LAVA_BUCKET,
+            Items.SHIELD, Items.FIREWORK_ROCKET, Items.GOLDEN_APPLE, Items.GOLDEN_CARROT,
+            Items.COOKED_BEEF, Items.TNT, Items.OBSIDIAN, Items.EXPERIENCE_BOTTLE
+        };
+        net.minecraft.world.item.Item[] helmets = {
+            Items.LEATHER_HELMET, Items.CHAINMAIL_HELMET, Items.IRON_HELMET,
+            Items.DIAMOND_HELMET, Items.NETHERITE_HELMET
+        };
+        net.minecraft.world.item.Item[][] armourBySlot = {
+            { Items.LEATHER_BOOTS, Items.CHAINMAIL_BOOTS, Items.IRON_BOOTS, Items.DIAMOND_BOOTS, Items.NETHERITE_BOOTS },
+            { Items.LEATHER_LEGGINGS, Items.CHAINMAIL_LEGGINGS, Items.IRON_LEGGINGS, Items.DIAMOND_LEGGINGS, Items.NETHERITE_LEGGINGS },
+            { Items.LEATHER_CHESTPLATE, Items.CHAINMAIL_CHESTPLATE, Items.IRON_CHESTPLATE, Items.DIAMOND_CHESTPLATE, Items.NETHERITE_CHESTPLATE },
+            helmets
+        };
+        int tier = random.nextInt(helmets.length);
+
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack stack = ItemStack.EMPTY;
+            if (slot == 0) {
+                stack = new ItemStack(weapons[random.nextInt(weapons.length)]);
+            } else if (slot < 12 && random.nextInt(100) < 72) {
+                net.minecraft.world.item.Item item = random.nextBoolean()
+                    ? ranged[random.nextInt(ranged.length)] : utility[random.nextInt(utility.length)];
+                int amount = item == Items.ENDER_PEARL || item == Items.SNOWBALL || item == Items.EGG
+                    || item == Items.WIND_CHARGE || item == Items.GOLDEN_CARROT
+                    || item == Items.COOKED_BEEF || item == Items.FIREWORK_ROCKET
+                    ? 4 + random.nextInt(13) : 1 + random.nextInt(4);
+                stack = new ItemStack(item, Math.min(amount, item.getDefaultMaxStackSize()));
+            }
+            inventory.add(encodeStack(registryOps, stack));
+        }
+        kit.add("inventory", inventory);
+
+        JsonArray armour = new JsonArray();
+        for (int slot = 0; slot < ARMOUR_SLOTS.length; slot++) {
+            armour.add(encodeStack(registryOps, new ItemStack(armourBySlot[slot][tier])));
+        }
+        kit.add("armour", armour);
+        ItemStack offhand = random.nextBoolean() ? new ItemStack(Items.SHIELD)
+            : new ItemStack(Items.TOTEM_OF_UNDYING);
+        kit.add("offhand", encodeStack(registryOps, offhand));
+
+        player.sendSystemMessage(Component.literal("🎲 Generated a random loadout!"));
+        return equipKitData(player, server, "Random Loadout", kit);
     }
 
     private int equipKitToEveryone(ServerPlayer actor, MinecraftServer server, String name) {
