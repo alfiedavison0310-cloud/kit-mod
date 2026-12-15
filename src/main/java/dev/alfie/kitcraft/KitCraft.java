@@ -438,7 +438,6 @@ public class KitCraft implements ModInitializer {
         display.setItem(14, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
         display.setItem(15, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
         display.setItem(16, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
-        display.setItem(13, named(Items.CHEST.getDefaultInstance(), "Place kit icon here"));
         display.setItem(20, named(Items.PAPER.getDefaultInstance(), "Choose an item as the kit's menu icon"));
         display.setItem(24, named(Items.EMERALD.getDefaultInstance(), "Click SAVE KIT when ready"));
         player.openMenu(new SimpleMenuProvider((id, inventory, ignored) ->
