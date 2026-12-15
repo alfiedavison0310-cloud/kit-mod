@@ -56,6 +56,8 @@ public class KitCraft implements ModInitializer {
     };
     private static Path dataFile;
     private static Path favouritesFile;
+    private static Path statsFile;
+    private static final Map<String, Long> KIT_EQUIP_COUNTS = new HashMap<>();
     private static final Map<UUID, Set<String>> FAVOURITES = new HashMap<>();
 
     @Override
@@ -80,6 +82,11 @@ public class KitCraft implements ModInitializer {
                         .then(Commands.argument("category", StringArgumentType.word())
                             .executes(ctx -> setKitCategory(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer(),
                                 StringArgumentType.getString(ctx, "name"), StringArgumentType.getString(ctx, "category"))))))
+                .then(Commands.literal("stats")
+                    .executes(ctx -> showStats(ctx.getSource().getPlayerOrException(), null))
+                    .then(Commands.argument("name", StringArgumentType.word())
+                        .executes(ctx -> showStats(ctx.getSource().getPlayerOrException(),
+                            StringArgumentType.getString(ctx, "name")))))
                 .then(Commands.literal("random")
                     .executes(ctx -> equipRandomKit(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer())))
                 .then(Commands.literal("all").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
@@ -87,13 +94,14 @@ public class KitCraft implements ModInitializer {
                         .executes(ctx -> equipKitToEveryone(ctx.getSource().getPlayerOrException(),
                             ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name")))))));
         ServerLifecycleEvents.SERVER_STARTED.register(this::load);
-        ServerLifecycleEvents.SERVER_STOPPING.register(server -> { save(server); saveFavourites(); });
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> { save(server); saveFavourites(); saveStats(); });
     }
 
     private void load(MinecraftServer server) {
         dataFile = server.getWorldPath(LevelResource.ROOT).resolve("data/kitcraft/kits.json");
         KITS.clear();
         favouritesFile = dataFile.getParent().resolve("favourites.json");
+        statsFile = dataFile.getParent().resolve("stats.json");
         if (Files.exists(dataFile)) {
             try {
                 JsonObject root = GSON.fromJson(Files.readString(dataFile), JsonObject.class);
@@ -104,6 +112,19 @@ public class KitCraft implements ModInitializer {
                 }
             } catch (Exception e) {
                 LOGGER.error("KitCraft could not load kits", e);
+            }
+        }
+        KIT_EQUIP_COUNTS.clear();
+        if (Files.exists(statsFile)) {
+            try {
+                JsonObject root = GSON.fromJson(Files.readString(statsFile), JsonObject.class);
+                if (root != null) {
+                    for (var entry : root.entrySet()) {
+                        if (entry.getValue().isJsonPrimitive()) KIT_EQUIP_COUNTS.put(entry.getKey(), Math.max(0L, entry.getValue().getAsLong()));
+                    }
+                }
+            } catch (Exception e) {
+                LOGGER.error("KitCraft could not load kit statistics", e);
             }
         }
         FAVOURITES.clear();
@@ -157,6 +178,39 @@ public class KitCraft implements ModInitializer {
 
     private Set<String> favourites(ServerPlayer player) {
         return FAVOURITES.computeIfAbsent(player.getUUID(), ignored -> new HashSet<>());
+    }
+
+    private void saveStats() {
+        if (statsFile == null) return;
+        try {
+            Files.createDirectories(statsFile.getParent());
+            JsonObject root = new JsonObject();
+            KIT_EQUIP_COUNTS.forEach(root::addProperty);
+            Files.writeString(statsFile, GSON.toJson(root));
+        } catch (IOException e) {
+            LOGGER.error("KitCraft could not save kit statistics", e);
+        }
+    }
+
+    private int showStats(ServerPlayer player, String requestedName) {
+        if (requestedName != null) {
+            String key = requestedName.toLowerCase(Locale.ROOT);
+            long count = KIT_EQUIP_COUNTS.getOrDefault(key, 0L);
+            player.sendSystemMessage(Component.literal("Kit statistics — " + requestedName + ": " + count + " equips."));
+            return Command.SINGLE_SUCCESS;
+        }
+        player.sendSystemMessage(Component.literal("§6KitCraft statistics — most equipped kits"));
+        List<Map.Entry<String, Long>> ranking = new ArrayList<>(KIT_EQUIP_COUNTS.entrySet());
+        ranking.sort((a, b) -> Long.compare(b.getValue(), a.getValue()));
+        if (ranking.isEmpty()) {
+            player.sendSystemMessage(Component.literal("No kit statistics recorded yet."));
+        } else {
+            for (int i = 0; i < Math.min(10, ranking.size()); i++) {
+                var entry = ranking.get(i);
+                player.sendSystemMessage(Component.literal((i + 1) + ". " + entry.getKey() + " — " + entry.getValue() + " equips"));
+            }
+        }
+        return Command.SINGLE_SUCCESS;
     }
 
     private DynamicOps<com.google.gson.JsonElement> ops(MinecraftServer server) {
@@ -595,6 +649,9 @@ public class KitCraft implements ModInitializer {
         try {
             DynamicOps<com.google.gson.JsonElement> ops = ops(server);
             Inventory inv = player.getInventory();
+            String statsKey = name.toLowerCase(Locale.ROOT);
+            KIT_EQUIP_COUNTS.merge(statsKey, 1L, Long::sum);
+            saveStats();
             JsonArray items = kit.getAsJsonArray("inventory");
             JsonArray armour = kit.getAsJsonArray("armour");
             ItemStack[] decodedItems = new ItemStack[36];
