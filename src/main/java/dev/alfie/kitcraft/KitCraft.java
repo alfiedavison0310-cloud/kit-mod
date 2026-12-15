@@ -46,7 +46,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.Map;
 
-public class Ino Armoury implements ModInitializer {
+public class KitCraft implements ModInitializer {
     private static final Logger LOGGER = LoggerFactory.getLogger("InoArmoury");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Map<String, JsonObject> KITS = new LinkedHashMap<>();
@@ -301,7 +301,7 @@ public class Ino Armoury implements ModInitializer {
         // Branded header with a distinct accent for the hidden-kit collection.
         for (int i = 0; i < 9; i++) display.setItem(i, accent.copy());
         display.setItem(1, named(Items.AMETHYST_SHARD.getDefaultInstance(), hiddenOnly ? "SECRET COLLECTION" : "KIT LIBRARY"));
-        display.setItem(3, named(Items.DIAMOND.getDefaultInstance(), "KITCRAFT"));
+        display.setItem(3, named(Items.REDSTONE.getDefaultInstance(), "INO ARMOURY"));
         display.setItem(4, named(Items.NETHER_STAR.getDefaultInstance(), hiddenOnly ? "✦ HIDDEN KITS ✦" : "✦ CHOOSE YOUR KIT ✦"));
         display.setItem(5, named(Items.EMERALD.getDefaultInstance(), names.size() + " kits on this page"));
         display.setItem(7, named(Items.AMETHYST_SHARD.getDefaultInstance(), "Click a kit to preview"));
@@ -321,7 +321,7 @@ public class Ino Armoury implements ModInitializer {
             String kitCategory = categoryOf(kitData);
             display.setItem(firstKitSlot + i,
                 named(icon, (favourite ? "★ " : "☆ ") + kitName
-                    + "  •  " + kitCategory + "  •  Click to equip  •  Shift-click to favourite"));
+                    + "  •  " + kitCategory + "  •  Click to preview  •  Shift-click to favourite"));
         }
 
         if (allNames.isEmpty()) {
@@ -484,7 +484,7 @@ public class Ino Armoury implements ModInitializer {
         display.setItem(22, named(Items.EMERALD_BLOCK.getDefaultInstance(), "✓ SAVE KIT"));
         display.setItem(4, named(Items.NAME_TAG.getDefaultInstance(), "✦ Kit: " + name));
         display.setItem(10, named(Items.RED_STAINED_GLASS_PANE.getDefaultInstance(), " "));
-        display.setItem(11, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        display.setItem(11, named(Items.RED_STAINED_GLASS_PANE.getDefaultInstance(), " "));
         display.setItem(12, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
         display.setItem(14, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
         display.setItem(15, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
