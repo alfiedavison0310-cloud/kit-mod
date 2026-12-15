@@ -203,7 +203,7 @@ public class KitCraft implements ModInitializer {
                             openKitsMenu(player, server, page + 1);
                             return;
                         }
-                        if (slotId == 51 && !KITS.isEmpty()) {
+                        if (slotId == 51) {
                             equipRandomKit(player, server);
                             player.closeContainer();
                             return;
