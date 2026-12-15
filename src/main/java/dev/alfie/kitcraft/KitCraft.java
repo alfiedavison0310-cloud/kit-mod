@@ -73,7 +73,7 @@ public class KitCraft implements ModInitializer {
                 .then(Commands.literal("all").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
                     .then(Commands.argument("name", StringArgumentType.word())
                         .executes(ctx -> equipKitToEveryone(ctx.getSource().getPlayerOrException(),
-                            ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name"))))));
+                            ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name")))))));
         ServerLifecycleEvents.SERVER_STARTED.register(this::load);
         ServerLifecycleEvents.SERVER_STOPPING.register(this::save);
     }
