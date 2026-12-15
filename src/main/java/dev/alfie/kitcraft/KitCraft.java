@@ -37,6 +37,8 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -85,6 +87,14 @@ public class KitCraft implements ModInitializer {
                     .then(Commands.argument("name", StringArgumentType.word())
                         .executes(ctx -> deleteKit(ctx.getSource().getPlayerOrException(),
                             ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name")))))
+                .then(Commands.literal("protect").requires(KitCraft::isOperator)
+                    .then(Commands.argument("name", StringArgumentType.word())
+                        .executes(ctx -> setKitProtection(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer(),
+                            StringArgumentType.getString(ctx, "name"), true))))
+                .then(Commands.literal("unprotect").requires(KitCraft::isOperator)
+                    .then(Commands.argument("name", StringArgumentType.word())
+                        .executes(ctx -> setKitProtection(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer(),
+                            StringArgumentType.getString(ctx, "name"), false))))
                 .then(Commands.literal("equip")
                     .then(Commands.argument("name", StringArgumentType.word())
                         .executes(ctx -> equipKit(ctx.getSource().getPlayerOrException(),
@@ -196,7 +206,17 @@ public class KitCraft implements ModInitializer {
             Files.createDirectories(dataFile.getParent());
             JsonObject root = new JsonObject();
             KITS.forEach(root::add);
-            Files.writeString(dataFile, GSON.toJson(root));
+            Path temporaryFile = dataFile.resolveSibling(dataFile.getFileName() + ".tmp");
+            Path backupFile = dataFile.resolveSibling(dataFile.getFileName() + ".bak");
+            if (Files.exists(dataFile)) {
+                Files.copy(dataFile, backupFile, StandardCopyOption.REPLACE_EXISTING);
+            }
+            Files.writeString(temporaryFile, GSON.toJson(root));
+            try {
+                Files.move(temporaryFile, dataFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException ignored) {
+                Files.move(temporaryFile, dataFile, StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException e) {
             LOGGER.error("Ino Armoury could not save kits", e);
         }
@@ -486,6 +506,11 @@ public class KitCraft implements ModInitializer {
     }
 
     private int openCreateMenu(ServerPlayer player, MinecraftServer server, String name, boolean hidden, boolean randomKit) {
+        String kitKey = name.toLowerCase(Locale.ROOT);
+        if (isProtected(KITS.get(kitKey))) {
+            player.sendSystemMessage(Component.literal("That kit is protected. Use /kit unprotect " + name + " before replacing it."));
+            return 0;
+        }
         SimpleContainer display = new SimpleContainer(27) {
             @Override public boolean canPlaceItem(int slot, ItemStack stack) { return slot == 13; }
             @Override public boolean canTakeItem(Container container, int slot, ItemStack stack) { return slot == 13; }
@@ -520,6 +545,11 @@ public class KitCraft implements ModInitializer {
                         try {
                             // Return the selected logo to the player's inventory before snapshotting it,
                             // so choosing a logo does not consume the item or remove it from the saved kit.
+                            String kitKey = name.toLowerCase(Locale.ROOT);
+                            if (isProtected(KITS.get(kitKey))) {
+                                serverPlayer.sendSystemMessage(Component.literal("That kit became protected and cannot be overwritten."));
+                                return;
+                            }
                             serverPlayer.getInventory().add(logo.copy());
                             JsonObject savedKit = encodeKit(serverPlayer, server, logo);
                             if (hidden) savedKit.addProperty("hidden", true);
@@ -752,9 +782,13 @@ public class KitCraft implements ModInitializer {
                     if (slotId == 11) {
                         JsonObject kit = KITS.get(name.toLowerCase(Locale.ROOT));
                         if (kit != null && isRandomKit(kit)) {
-                            KITS.remove(name.toLowerCase(Locale.ROOT));
-                            save(server);
-                            player.sendSystemMessage(Component.literal("Deleted Random Kit '" + name + "'."));
+                            if (isProtected(kit)) {
+                                player.sendSystemMessage(Component.literal("That Random Kit is protected. Use /kit unprotect " + name + " first."));
+                            } else {
+                                KITS.remove(name.toLowerCase(Locale.ROOT));
+                                save(server);
+                                player.sendSystemMessage(Component.literal("Deleted Random Kit '" + name + "'."));
+                            }
                         }
                         openRandomKitManager(player, server, returnPage);
                         return;
@@ -798,6 +832,26 @@ public class KitCraft implements ModInitializer {
     }
 
 
+    private boolean isProtected(JsonObject kit) {
+        return kit != null && kit.has("protected") && kit.get("protected").isJsonPrimitive()
+            && kit.get("protected").getAsBoolean();
+    }
+
+    private int setKitProtection(ServerPlayer player, MinecraftServer server, String name, boolean protect) {
+        String key = name.toLowerCase(Locale.ROOT);
+        JsonObject kit = KITS.get(key);
+        if (kit == null) {
+            player.sendSystemMessage(Component.literal("That kit does not exist."));
+            return 0;
+        }
+        kit.addProperty("protected", protect);
+        save(server);
+        player.sendSystemMessage(Component.literal(protect
+            ? "Protected kit '" + name + "'. It cannot be deleted or overwritten until unprotected."
+            : "Unprotected kit '" + name + "'. It can now be deleted or overwritten."));
+        return Command.SINGLE_SUCCESS;
+    }
+
     private boolean isRandomKit(JsonObject kit) {
         return kit != null && kit.has("random") && kit.get("random").isJsonPrimitive()
             && kit.get("random").getAsBoolean();
@@ -834,10 +888,17 @@ public class KitCraft implements ModInitializer {
     }
 
     private int deleteKit(ServerPlayer player, MinecraftServer server, String name) {
-        if (KITS.remove(name.toLowerCase(Locale.ROOT)) == null) {
+        String key = name.toLowerCase(Locale.ROOT);
+        JsonObject existing = KITS.get(key);
+        if (existing == null) {
             player.sendSystemMessage(Component.literal("That kit does not exist."));
             return 0;
         }
+        if (isProtected(existing)) {
+            player.sendSystemMessage(Component.literal("That kit is protected. Use /kit unprotect " + name + " first."));
+            return 0;
+        }
+        KITS.remove(key);
         save(server);
         player.sendSystemMessage(Component.literal("Deleted kit '" + name + "'."));
         return Command.SINGLE_SUCCESS;
