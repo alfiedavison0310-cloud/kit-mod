@@ -518,9 +518,9 @@ public class KitCraft implements ModInitializer {
         List<Map.Entry<String, JsonObject>> choices = chooseSecret ? secret : regular;
         if (choices.isEmpty()) choices = regular.isEmpty() ? secret : regular;
         var selected = choices.get(server.overworld().random.nextInt(choices.size()));
-        boolean secret = isHidden(selected.getValue()) || secretKits.containsKey(selected.getKey());
+        boolean secretSelection = isHidden(selected.getValue()) || secretKits.containsKey(selected.getKey());
         player.sendSystemMessage(Component.literal(
-            secret ? "✨ Secret kit discovered: " + selected.getKey() + "!" :
+            secretSelection ? "✨ Secret kit discovered: " + selected.getKey() + "!" :
                 "Randomly selected kit: " + selected.getKey()
         ));
         return equipKitData(player, server, selected.getKey(), selected.getValue());
