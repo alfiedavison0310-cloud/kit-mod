@@ -418,18 +418,18 @@ public class Ino Armoury implements ModInitializer {
         for (int i = 0; i < 54; i++) display.setItem(i, black.copy());
         for (int i = 0; i < 9; i++) display.setItem(i, red.copy());
         display.setItem(0, named(Items.BOOK.getDefaultInstance(), "KIT PREVIEW"));
-        display.setItem(4, named(Items.NETHER_STAR.getDefaultInstance(), "§c§l" + name.toUpperCase(Locale.ROOT)));
+        display.setItem(7, named(Items.NETHER_STAR.getDefaultInstance(), "§c§l" + name.toUpperCase(Locale.ROOT)));
         display.setItem(8, named(Items.PAPER.getDefaultInstance(), "Category: " + categoryOf(kit)));
         try {
             DynamicOps<com.google.gson.JsonElement> registryOps = ops(server);
             JsonArray armour = kit.getAsJsonArray("armour");
-            int[] armourSlots = {20, 21, 22, 23};
+            int[] armourSlots = {1, 2, 3, 4};
             for (int i = 0; i < Math.min(armour.size(), armourSlots.length); i++) {
                 ItemStack stack = decodeStack(registryOps, armour.get(i));
                 if (!stack.isEmpty()) display.setItem(armourSlots[i], stack);
             }
             ItemStack offhand = decodeStack(registryOps, kit.get("offhand"));
-            if (!offhand.isEmpty()) display.setItem(24, offhand);
+            if (!offhand.isEmpty()) display.setItem(5, offhand);
             JsonArray kitInventory = kit.getAsJsonArray("inventory");
             for (int i = 0; i < Math.min(36, kitInventory.size()); i++) {
                 ItemStack stack = decodeStack(registryOps, kitInventory.get(i));
