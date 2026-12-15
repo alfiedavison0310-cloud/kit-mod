@@ -1,12 +1,18 @@
 {
   "schemaVersion": 1,
-  "id": "kitcraft",
+  "id": "inoarmoury",
   "version": "${version}",
-  "name": "KitCraft",
-  "description": "Create, browse and equip saved inventory kits.",
-  "authors": ["Alfie"],
+  "name": "Ino Armoury",
+  "description": "A red-and-black kit library with previews, favourites, categories, hidden kits and admin-managed random kits.",
+  "authors": [
+    "Alfie"
+  ],
   "environment": "server",
-  "entrypoints": { "main": ["dev.alfie.kitcraft.KitCraft"] },
+  "entrypoints": {
+    "main": [
+      "dev.alfie.kitcraft.KitCraft"
+    ]
+  },
   "depends": {
     "fabricloader": ">=0.18.0",
     "minecraft": "~1.21.11",
