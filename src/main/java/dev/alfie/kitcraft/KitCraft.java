@@ -100,7 +100,12 @@ public class KitCraft implements ModInitializer {
                             .executes(ctx -> openCreateMenu(ctx.getSource().getPlayerOrException(),
                                 ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name"), false, true))))
                     .then(Commands.literal("list").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
-                        .executes(ctx -> listRandomKits(ctx.getSource().getPlayerOrException()))))
+                        .executes(ctx -> listRandomKits(ctx.getSource().getPlayerOrException())))
+                    .then(Commands.literal("rarity").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                        .then(Commands.argument("name", StringArgumentType.word())
+                            .then(Commands.argument("tier", StringArgumentType.word())
+                                .executes(ctx -> setRandomRarity(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer(),
+                                    StringArgumentType.getString(ctx, "name"), StringArgumentType.getString(ctx, "tier"))))))
                 .then(Commands.literal("all").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
                     .then(Commands.argument("name", StringArgumentType.word())
                         .executes(ctx -> equipKitToEveryone(ctx.getSource().getPlayerOrException(),
@@ -565,16 +570,69 @@ public class KitCraft implements ModInitializer {
         return ItemStack.CODEC.parse(ops, data).getOrThrow();
     }
 
+    private static final Map<String, Integer> RANDOM_RARITY_WEIGHTS = Map.of(
+        "Basic", 5000, "Uncommon", 2000, "Rare", 1500, "Epic", 1000, "Legendary", 450, "Divine", 50
+    );
+
+    private int setRandomRarity(ServerPlayer player, MinecraftServer server, String name, String tier) {
+        String key = name.toLowerCase(Locale.ROOT);
+        JsonObject kit = KITS.get(key);
+        if (kit == null || !isRandomKit(kit)) {
+            player.sendSystemMessage(Component.literal("That random kit does not exist."));
+            return 0;
+        }
+        String normalized = RANDOM_RARITY_WEIGHTS.keySet().stream()
+            .filter(value -> value.equalsIgnoreCase(tier)).findFirst().orElse(null);
+        if (normalized == null) {
+            player.sendSystemMessage(Component.literal("Rarity must be Basic, Uncommon, Rare, Epic, Legendary, or Divine."));
+            return 0;
+        }
+        kit.addProperty("rarity", normalized);
+        save(server);
+        player.sendSystemMessage(Component.literal("Set random kit '" + name + "' rarity to " + normalized + "."));
+        return Command.SINGLE_SUCCESS;
+    }
+
     private int equipRandomKit(ServerPlayer player, MinecraftServer server) {
-        List<Map.Entry<String, JsonObject>> pool = KITS.entrySet().stream()
-            .filter(entry -> isRandomKit(entry.getValue()))
-            .toList();
-        if (pool.isEmpty()) {
+        Map<String, List<Map.Entry<String, JsonObject>>> tiers = new LinkedHashMap<>();
+        for (String tier : RANDOM_RARITY_WEIGHTS.keySet()) tiers.put(tier, new ArrayList<>());
+        for (Map.Entry<String, JsonObject> entry : KITS.entrySet()) {
+            if (!isRandomKit(entry.getValue())) continue;
+            String rarity = entry.getValue().has("rarity") ? entry.getValue().get("rarity").getAsString() : "Basic";
+            if (!tiers.containsKey(rarity)) rarity = "Basic";
+            tiers.get(rarity).add(entry);
+        }
+        int availableWeight = 0;
+        for (String tier : tiers.keySet()) {
+            if (!tiers.get(tier).isEmpty()) availableWeight += RANDOM_RARITY_WEIGHTS.get(tier);
+        }
+        if (availableWeight == 0) {
             player.sendSystemMessage(Component.literal("No admin-created random kits are available yet."));
             return 0;
         }
-        var selected = pool.get(server.overworld().random.nextInt(pool.size()));
-        player.sendSystemMessage(Component.literal("🎲 Random kit: " + selected.getKey()));
+        int roll = server.overworld().random.nextInt(availableWeight);
+        String selectedTier = "Basic";
+        for (String tier : tiers.keySet()) {
+            if (tiers.get(tier).isEmpty()) continue;
+            roll -= RANDOM_RARITY_WEIGHTS.get(tier);
+            if (roll < 0) {
+                selectedTier = tier;
+                break;
+            }
+        }
+        List<Map.Entry<String, JsonObject>> selectedTierKits = tiers.get(selectedTier);
+        Map.Entry<String, JsonObject> selected = selectedTierKits.get(server.overworld().random.nextInt(selectedTierKits.size()));
+        if ("Divine".equals(selectedTier)) {
+            server.getPlayerList().broadcastSystemMessage(
+                Component.literal("★ " + player.getGameProfile().name() + " has received a DIVINE kit: " + selected.getKey() + "! ★")
+                    .withStyle(net.minecraft.ChatFormatting.RED), false);
+        } else if ("Legendary".equals(selectedTier)) {
+            server.getPlayerList().broadcastSystemMessage(
+                Component.literal("★ " + player.getGameProfile().name() + " has received a LEGENDARY kit: " + selected.getKey() + "! ★")
+                    .withStyle(net.minecraft.ChatFormatting.GOLD), false);
+        } else {
+            player.sendSystemMessage(Component.literal("🎲 " + selectedTier + " random kit: " + selected.getKey()));
+        }
         return equipKitData(player, server, selected.getKey(), selected.getValue());
     }
 
