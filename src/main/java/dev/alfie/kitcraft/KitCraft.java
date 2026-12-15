@@ -73,6 +73,7 @@ public class KitCraft implements ModInitializer {
                         .executes(ctx -> openCreateMenu(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer(),
                             StringArgumentType.getString(ctx, "name")))))
                 .then(Commands.literal("hidden").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                    .executes(ctx -> openHiddenKitsMenu(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer()))
                     .then(Commands.literal("create")
                         .then(Commands.argument("name", StringArgumentType.word())
                             .executes(ctx -> openCreateMenu(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer(),
@@ -277,13 +278,21 @@ public class KitCraft implements ModInitializer {
     }
 
     private int openKitsMenu(ServerPlayer player, MinecraftServer server, int requestedPage, boolean favouritesOnly, String categoryFilter) {
+        return openKitsMenu(player, server, requestedPage, favouritesOnly, categoryFilter, false);
+    }
+
+    private int openHiddenKitsMenu(ServerPlayer player, MinecraftServer server) {
+        return openKitsMenu(player, server, 0, false, "All", true);
+    }
+
+    private int openKitsMenu(ServerPlayer player, MinecraftServer server, int requestedPage, boolean favouritesOnly, String categoryFilter, boolean hiddenOnly) {
         // A six-row chest is Minecraft's largest standard chest menu.
         // The four middle rows hold 36 kits; the top and bottom rows are navigation.
         final int menuSize = 54;
         final int firstKitSlot = 9;
         final int kitSlotCount = 36;
         List<String> allNames = new ArrayList<>(KITS.keySet());
-        allNames.removeIf(name -> isHidden(KITS.get(name)));
+        allNames.removeIf(name -> isHidden(KITS.get(name)) != hiddenOnly);
         if (favouritesOnly) allNames.removeIf(name -> !favourites(player).contains(name));
         if (!"All".equals(categoryFilter)) allNames.removeIf(name -> !categoryOf(KITS.get(name)).equals(categoryFilter));
         int pageCount = Math.max(1, (allNames.size() + kitSlotCount - 1) / kitSlotCount);
@@ -330,17 +339,17 @@ public class KitCraft implements ModInitializer {
 
         if (allNames.isEmpty()) {
             display.setItem(22, named(Items.BARRIER.getDefaultInstance(),
-                favouritesOnly ? "No favourite kits yet" : "No kits created yet"));
+                favouritesOnly ? "No favourite kits yet" : (hiddenOnly ? "No hidden kits created yet" : "No kits created yet")));
         }
 
         // Footer controls
         display.setItem(45, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
-        display.setItem(46, named(Items.PAPER.getDefaultInstance(), "Use /kits create <name> to create a kit"));
+        display.setItem(46, named(Items.PAPER.getDefaultInstance(), hiddenOnly ? "Use /kits hidden create <name> to add a hidden kit" : "Use /kits create <name> to create a kit"));
         display.setItem(47, named(favouritesOnly ? Items.NETHER_STAR.getDefaultInstance() : Items.GOLD_INGOT.getDefaultInstance(),
             favouritesOnly ? "Show all kits" : "Show favourite kits"));
         display.setItem(48, named(Items.BOOK.getDefaultInstance(), "Category: " + categoryFilter + " • Click to cycle"));
         display.setItem(49, named(Items.MAP.getDefaultInstance(),
-            (favouritesOnly ? "Favourites • " : "All kits • ") + categoryFilter + " • Page " + (page + 1) + " of " + pageCount + "  •  " + allNames.size() + " kits"));
+            (hiddenOnly ? "Hidden kits • " : (favouritesOnly ? "Favourites • " : "All kits • ")) + categoryFilter + " • Page " + (page + 1) + " of " + pageCount + "  •  " + allNames.size() + " kits"));
         display.setItem(50, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
         display.setItem(51, named(Items.CLOCK.getDefaultInstance(), "Random kit"));
         display.setItem(52, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
@@ -358,20 +367,20 @@ public class KitCraft implements ModInitializer {
                 @Override public void clicked(int slotId, int button, ClickType clickType, Player clickedPlayer) {
                     if (slotId >= 0 && slotId < menuSize) {
                         if (slotId == 45 && page > 0) {
-                            openKitsMenu(player, server, page - 1, favouritesOnly, categoryFilter);
+                            openKitsMenu(player, server, page - 1, favouritesOnly, categoryFilter, hiddenOnly);
                             return;
                         }
                         if (slotId == 53 && page + 1 < pageCount) {
-                            openKitsMenu(player, server, page + 1, favouritesOnly, categoryFilter);
+                            openKitsMenu(player, server, page + 1, favouritesOnly, categoryFilter, hiddenOnly);
                             return;
                         }
                         if (slotId == 47) {
-                            openKitsMenu(player, server, 0, !favouritesOnly, categoryFilter);
+                            openKitsMenu(player, server, 0, !favouritesOnly, categoryFilter, hiddenOnly);
                             return;
                         }
                         if (slotId == 48) {
                             int next = (KIT_CATEGORIES.indexOf(categoryFilter) + 1) % KIT_CATEGORIES.size();
-                            openKitsMenu(player, server, 0, favouritesOnly, KIT_CATEGORIES.get(next));
+                            openKitsMenu(player, server, 0, favouritesOnly, KIT_CATEGORIES.get(next), hiddenOnly);
                             return;
                         }
                         if (slotId == 51) {
@@ -391,7 +400,7 @@ public class KitCraft implements ModInitializer {
                                     player.sendSystemMessage(Component.literal("Added '" + kitName + "' to favourites."));
                                 }
                                 saveFavourites();
-                                openKitsMenu(player, server, page, favouritesOnly, categoryFilter);
+                                openKitsMenu(player, server, page, favouritesOnly, categoryFilter, hiddenOnly);
                             } else {
                                 equipKit(player, server, kitName);
                                 player.closeContainer();
@@ -401,7 +410,7 @@ public class KitCraft implements ModInitializer {
                     }
                     super.clicked(slotId, button, clickType, clickedPlayer);
                 }
-            }, Component.literal("KitCraft — Kits • Page " + (page + 1))));
+            }, Component.literal(hiddenOnly ? "KitCraft — Hidden Kits • Page " + (page + 1) : "KitCraft — Kits • Page " + (page + 1))));
         return Command.SINGLE_SUCCESS;
     }
 
