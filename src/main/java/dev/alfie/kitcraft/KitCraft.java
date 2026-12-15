@@ -50,6 +50,7 @@ public class KitCraft implements ModInitializer {
     private static final Logger LOGGER = LoggerFactory.getLogger("KitCraft");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Map<String, JsonObject> KITS = new LinkedHashMap<>();
+    private static final List<String> KIT_CATEGORIES = List.of("All", "PvP", "Ranged", "Tank", "Special", "Custom");
     private static final EquipmentSlot[] ARMOUR_SLOTS = {
         EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD
     };
@@ -74,6 +75,11 @@ public class KitCraft implements ModInitializer {
                     .then(Commands.argument("name", StringArgumentType.word())
                         .executes(ctx -> equipKit(ctx.getSource().getPlayerOrException(),
                             ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name")))))
+                .then(Commands.literal("category").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                    .then(Commands.argument("name", StringArgumentType.word())
+                        .then(Commands.argument("category", StringArgumentType.word())
+                            .executes(ctx -> setKitCategory(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer(),
+                                StringArgumentType.getString(ctx, "name"), StringArgumentType.getString(ctx, "category"))))))
                 .then(Commands.literal("random")
                     .executes(ctx -> equipRandomKit(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer())))
                 .then(Commands.literal("all").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
@@ -172,6 +178,10 @@ public class KitCraft implements ModInitializer {
     }
 
     private int openKitsMenu(ServerPlayer player, MinecraftServer server, int requestedPage, boolean favouritesOnly) {
+        return openKitsMenu(player, server, requestedPage, favouritesOnly, "All");
+    }
+
+    private int openKitsMenu(ServerPlayer player, MinecraftServer server, int requestedPage, boolean favouritesOnly, String categoryFilter) {
         // A six-row chest is Minecraft's largest standard chest menu.
         // The four middle rows hold 36 kits; the top and bottom rows are navigation.
         final int menuSize = 54;
@@ -179,6 +189,7 @@ public class KitCraft implements ModInitializer {
         final int kitSlotCount = 36;
         List<String> allNames = new ArrayList<>(KITS.keySet());
         if (favouritesOnly) allNames.removeIf(name -> !favourites(player).contains(name));
+        if (!"All".equals(categoryFilter)) allNames.removeIf(name -> !categoryOf(KITS.get(name)).equals(categoryFilter));
         int pageCount = Math.max(1, (allNames.size() + kitSlotCount - 1) / kitSlotCount);
         int page = Math.max(0, Math.min(requestedPage, pageCount - 1));
         int fromIndex = page * kitSlotCount;
@@ -231,9 +242,9 @@ public class KitCraft implements ModInitializer {
         display.setItem(46, named(Items.PAPER.getDefaultInstance(), "Use /kits create <name> to create a kit"));
         display.setItem(47, named(favouritesOnly ? Items.NETHER_STAR.getDefaultInstance() : Items.GOLD_INGOT.getDefaultInstance(),
             favouritesOnly ? "Show all kits" : "Show favourite kits"));
-        display.setItem(48, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        display.setItem(48, named(Items.BOOK.getDefaultInstance(), "Category: " + categoryFilter + " • Click to cycle"));
         display.setItem(49, named(Items.MAP.getDefaultInstance(),
-            (favouritesOnly ? "Favourites • " : "All kits • ") + "Page " + (page + 1) + " of " + pageCount + "  •  " + allNames.size() + " kits"));
+            (favouritesOnly ? "Favourites • " : "All kits • ") + categoryFilter + " • Page " + (page + 1) + " of " + pageCount + "  •  " + allNames.size() + " kits"));
         display.setItem(50, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
         display.setItem(51, named(Items.CLOCK.getDefaultInstance(), "Random kit"));
         display.setItem(52, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
@@ -251,15 +262,20 @@ public class KitCraft implements ModInitializer {
                 @Override public void clicked(int slotId, int button, ClickType clickType, Player clickedPlayer) {
                     if (slotId >= 0 && slotId < menuSize) {
                         if (slotId == 45 && page > 0) {
-                            openKitsMenu(player, server, page - 1, favouritesOnly);
+                            openKitsMenu(player, server, page - 1, favouritesOnly, categoryFilter);
                             return;
                         }
                         if (slotId == 53 && page + 1 < pageCount) {
-                            openKitsMenu(player, server, page + 1, favouritesOnly);
+                            openKitsMenu(player, server, page + 1, favouritesOnly, categoryFilter);
                             return;
                         }
                         if (slotId == 47) {
-                            openKitsMenu(player, server, 0, !favouritesOnly);
+                            openKitsMenu(player, server, 0, !favouritesOnly, categoryFilter);
+                            return;
+                        }
+                        if (slotId == 48) {
+                            int next = (KIT_CATEGORIES.indexOf(categoryFilter) + 1) % KIT_CATEGORIES.size();
+                            openKitsMenu(player, server, 0, favouritesOnly, KIT_CATEGORIES.get(next));
                             return;
                         }
                         if (slotId == 51) {
@@ -279,7 +295,7 @@ public class KitCraft implements ModInitializer {
                                     player.sendSystemMessage(Component.literal("Added '" + kitName + "' to favourites."));
                                 }
                                 saveFavourites();
-                                openKitsMenu(player, server, page, favouritesOnly);
+                                openKitsMenu(player, server, page, favouritesOnly, categoryFilter);
                             } else {
                                 equipKit(player, server, kitName);
                                 player.closeContainer();
@@ -527,6 +543,32 @@ public class KitCraft implements ModInitializer {
             Component.literal(actor.getGameProfile().name() + " equipped kit '" + name + "' to everyone online."),
             false
         );
+        return Command.SINGLE_SUCCESS;
+    }
+
+
+    private String categoryOf(JsonObject kit) {
+        if (kit == null || !kit.has("category") || !kit.get("category").isJsonPrimitive()) return "Custom";
+        String value = kit.get("category").getAsString();
+        return KIT_CATEGORIES.contains(value) && !"All".equals(value) ? value : "Custom";
+    }
+
+    private int setKitCategory(ServerPlayer player, MinecraftServer server, String name, String category) {
+        String key = name.toLowerCase(Locale.ROOT);
+        JsonObject kit = KITS.get(key);
+        if (kit == null) {
+            player.sendSystemMessage(Component.literal("That kit does not exist."));
+            return 0;
+        }
+        String normalized = KIT_CATEGORIES.stream().filter(value -> value.equalsIgnoreCase(category) && !"All".equals(value))
+            .findFirst().orElse(null);
+        if (normalized == null) {
+            player.sendSystemMessage(Component.literal("Category must be PvP, Ranged, Tank, Special, or Custom."));
+            return 0;
+        }
+        kit.addProperty("category", normalized);
+        save(server);
+        player.sendSystemMessage(Component.literal("Set '" + name + "' category to " + normalized + "."));
         return Command.SINGLE_SUCCESS;
     }
 
