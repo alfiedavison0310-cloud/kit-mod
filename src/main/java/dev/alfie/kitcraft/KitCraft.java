@@ -107,7 +107,7 @@ public class KitCraft implements ModInitializer {
                         .then(Commands.argument("name", StringArgumentType.word())
                             .then(Commands.argument("tier", StringArgumentType.word())
                                 .executes(ctx -> setRandomRarity(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer(),
-                                    StringArgumentType.getString(ctx, "name"), StringArgumentType.getString(ctx, "tier"))))))
+                                    StringArgumentType.getString(ctx, "name"), StringArgumentType.getString(ctx, "tier")))))))
                 .then(Commands.literal("all").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
                     .then(Commands.argument("name", StringArgumentType.word())
                         .executes(ctx -> equipKitToEveryone(ctx.getSource().getPlayerOrException(),
