@@ -257,7 +257,7 @@ public class KitCraft implements ModInitializer {
             equipKit(target, server, name);
         }
         server.getPlayerList().broadcastSystemMessage(
-            Component.literal(actor.getGameProfile().getName() + " equipped kit '" + name + "' to everyone online."),
+            Component.literal(actor.getGameProfile().name() + " equipped kit '" + name + "' to everyone online."),
             false
         );
         return Command.SINGLE_SUCCESS;
