@@ -40,6 +40,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
 import java.util.Map;
 
 public class KitCraft implements ModInitializer {
@@ -50,6 +54,8 @@ public class KitCraft implements ModInitializer {
         EquipmentSlot.FEET, EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD
     };
     private static Path dataFile;
+    private static Path favouritesFile;
+    private static final Map<UUID, Set<String>> FAVOURITES = new HashMap<>();
 
     @Override
     public void onInitialize() {
@@ -75,22 +81,43 @@ public class KitCraft implements ModInitializer {
                         .executes(ctx -> equipKitToEveryone(ctx.getSource().getPlayerOrException(),
                             ctx.getSource().getServer(), StringArgumentType.getString(ctx, "name")))))));
         ServerLifecycleEvents.SERVER_STARTED.register(this::load);
-        ServerLifecycleEvents.SERVER_STOPPING.register(this::save);
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> { save(server); saveFavourites(); });
     }
 
     private void load(MinecraftServer server) {
         dataFile = server.getWorldPath(LevelResource.ROOT).resolve("data/kitcraft/kits.json");
         KITS.clear();
-        if (!Files.exists(dataFile)) return;
-        try {
-            JsonObject root = GSON.fromJson(Files.readString(dataFile), JsonObject.class);
-            if (root != null) {
-                for (var entry : root.entrySet()) {
-                    if (entry.getValue().isJsonObject()) KITS.put(entry.getKey(), entry.getValue().getAsJsonObject());
+        favouritesFile = dataFile.getParent().resolve("favourites.json");
+        if (Files.exists(dataFile)) {
+            try {
+                JsonObject root = GSON.fromJson(Files.readString(dataFile), JsonObject.class);
+                if (root != null) {
+                    for (var entry : root.entrySet()) {
+                        if (entry.getValue().isJsonObject()) KITS.put(entry.getKey(), entry.getValue().getAsJsonObject());
+                    }
                 }
+            } catch (Exception e) {
+                LOGGER.error("KitCraft could not load kits", e);
             }
-        } catch (Exception e) {
-            LOGGER.error("KitCraft could not load kits", e);
+        }
+        FAVOURITES.clear();
+        if (Files.exists(favouritesFile)) {
+            try {
+                JsonObject root = GSON.fromJson(Files.readString(favouritesFile), JsonObject.class);
+                if (root != null) {
+                    for (var entry : root.entrySet()) {
+                        Set<String> names = new HashSet<>();
+                        if (entry.getValue().isJsonArray()) {
+                            for (var value : entry.getValue().getAsJsonArray()) {
+                                if (value.isJsonPrimitive()) names.add(value.getAsString());
+                            }
+                        }
+                        FAVOURITES.put(UUID.fromString(entry.getKey()), names);
+                    }
+                }
+            } catch (Exception e) {
+                LOGGER.error("KitCraft could not load favourites", e);
+            }
         }
     }
 
@@ -106,6 +133,26 @@ public class KitCraft implements ModInitializer {
         }
     }
 
+    private void saveFavourites() {
+        if (favouritesFile == null) return;
+        try {
+            Files.createDirectories(favouritesFile.getParent());
+            JsonObject root = new JsonObject();
+            FAVOURITES.forEach((uuid, names) -> {
+                JsonArray array = new JsonArray();
+                names.forEach(array::add);
+                root.add(uuid.toString(), array);
+            });
+            Files.writeString(favouritesFile, GSON.toJson(root));
+        } catch (IOException e) {
+            LOGGER.error("KitCraft could not save favourites", e);
+        }
+    }
+
+    private Set<String> favourites(ServerPlayer player) {
+        return FAVOURITES.computeIfAbsent(player.getUUID(), ignored -> new HashSet<>());
+    }
+
     private DynamicOps<com.google.gson.JsonElement> ops(MinecraftServer server) {
         return RegistryOps.create(JsonOps.INSTANCE, server.registryAccess());
     }
@@ -117,16 +164,21 @@ public class KitCraft implements ModInitializer {
     }
 
     private int openKitsMenu(ServerPlayer player, MinecraftServer server) {
-        return openKitsMenu(player, server, 0);
+        return openKitsMenu(player, server, 0, false);
     }
 
     private int openKitsMenu(ServerPlayer player, MinecraftServer server, int requestedPage) {
+        return openKitsMenu(player, server, requestedPage, false);
+    }
+
+    private int openKitsMenu(ServerPlayer player, MinecraftServer server, int requestedPage, boolean favouritesOnly) {
         // A six-row chest is Minecraft's largest standard chest menu.
         // The four middle rows hold 36 kits; the top and bottom rows are navigation.
         final int menuSize = 54;
         final int firstKitSlot = 9;
         final int kitSlotCount = 36;
         List<String> allNames = new ArrayList<>(KITS.keySet());
+        if (favouritesOnly) allNames.removeIf(name -> !favourites(player).contains(name));
         int pageCount = Math.max(1, (allNames.size() + kitSlotCount - 1) / kitSlotCount);
         int page = Math.max(0, Math.min(requestedPage, pageCount - 1));
         int fromIndex = page * kitSlotCount;
@@ -164,21 +216,24 @@ public class KitCraft implements ModInitializer {
             } catch (Exception e) {
                 LOGGER.warn("Could not load logo for kit '{}'", kitName, e);
             }
+            boolean favourite = favourites(player).contains(kitName);
             display.setItem(firstKitSlot + i,
-                named(icon, kitName + "  •  Click to equip"));
+                named(icon, (favourite ? "★ " : "☆ ") + kitName + "  •  Click to equip • Shift-click to favourite"));
         }
 
         if (allNames.isEmpty()) {
-            display.setItem(22, named(Items.BARRIER.getDefaultInstance(), "No kits created yet"));
+            display.setItem(22, named(Items.BARRIER.getDefaultInstance(),
+                favouritesOnly ? "No favourite kits yet" : "No kits created yet"));
         }
 
         // Footer controls
         display.setItem(45, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
         display.setItem(46, named(Items.PAPER.getDefaultInstance(), "Use /kits create <name> to create a kit"));
-        display.setItem(47, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        display.setItem(47, named(favouritesOnly ? Items.NETHER_STAR.getDefaultInstance() : Items.GOLDEN_STAR.getDefaultInstance(),
+            favouritesOnly ? "Show all kits" : "Show favourite kits"));
         display.setItem(48, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
         display.setItem(49, named(Items.MAP.getDefaultInstance(),
-            "Page " + (page + 1) + " of " + pageCount + "  •  " + allNames.size() + " kits"));
+            (favouritesOnly ? "Favourites • " : "All kits • ") + "Page " + (page + 1) + " of " + pageCount + "  •  " + allNames.size() + " kits"));
         display.setItem(50, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
         display.setItem(51, named(Items.CLOCK.getDefaultInstance(), "Random kit"));
         display.setItem(52, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
@@ -196,11 +251,15 @@ public class KitCraft implements ModInitializer {
                 @Override public void clicked(int slotId, int button, ClickType clickType, Player clickedPlayer) {
                     if (slotId >= 0 && slotId < menuSize) {
                         if (slotId == 45 && page > 0) {
-                            openKitsMenu(player, server, page - 1);
+                            openKitsMenu(player, server, page - 1, favouritesOnly);
                             return;
                         }
                         if (slotId == 53 && page + 1 < pageCount) {
-                            openKitsMenu(player, server, page + 1);
+                            openKitsMenu(player, server, page + 1, favouritesOnly);
+                            return;
+                        }
+                        if (slotId == 47) {
+                            openKitsMenu(player, server, 0, !favouritesOnly);
                             return;
                         }
                         if (slotId == 51) {
@@ -210,8 +269,21 @@ public class KitCraft implements ModInitializer {
                         }
                         int kitIndex = slotId - firstKitSlot;
                         if (kitIndex >= 0 && kitIndex < names.size()) {
-                            equipKit(player, server, names.get(kitIndex));
-                            player.closeContainer();
+                            String kitName = names.get(kitIndex);
+                            if (clickType == ClickType.SHIFT_LEFT || clickType == ClickType.SHIFT_RIGHT) {
+                                Set<String> saved = favourites(player);
+                                if (!saved.add(kitName)) {
+                                    saved.remove(kitName);
+                                    player.sendSystemMessage(Component.literal("Removed '" + kitName + "' from favourites."));
+                                } else {
+                                    player.sendSystemMessage(Component.literal("Added '" + kitName + "' to favourites."));
+                                }
+                                saveFavourites();
+                                openKitsMenu(player, server, page, favouritesOnly);
+                            } else {
+                                equipKit(player, server, kitName);
+                                player.closeContainer();
+                            }
                         }
                         return;
                     }
