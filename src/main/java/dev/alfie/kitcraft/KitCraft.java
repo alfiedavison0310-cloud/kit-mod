@@ -512,32 +512,22 @@ public class KitCraft implements ModInitializer {
     }
 
     private int equipRandomKit(ServerPlayer player, MinecraftServer server) {
-        Map<String, JsonObject> secretKits = createSecretKits(server);
-        List<Map.Entry<String, JsonObject>> regular = new ArrayList<>();
-        List<Map.Entry<String, JsonObject>> secret = new ArrayList<>(secretKits.entrySet());
-        for (var entry : KITS.entrySet()) {
-            if (isHidden(entry.getValue())) secret.add(entry);
-            else regular.add(entry);
-        }
-
-        if (regular.isEmpty() && secret.isEmpty()) {
-            player.sendSystemMessage(Component.literal("There are no kits to choose from yet."));
+        // Random kits come exclusively from the built-in pool.
+        // Player/admin-created saved kits (including hidden saved kits) are never eligible.
+        Map<String, JsonObject> randomKits = createSecretKits(server);
+        if (randomKits.isEmpty()) {
+            player.sendSystemMessage(Component.literal("There are no random kits available."));
             return 0;
         }
 
-        boolean chooseSecret = regular.isEmpty() || (!secret.isEmpty() && server.overworld().random.nextInt(100) < secretChance);
-        List<Map.Entry<String, JsonObject>> choices = chooseSecret ? secret : regular;
-        if (choices.isEmpty()) choices = regular.isEmpty() ? secret : regular;
+        List<Map.Entry<String, JsonObject>> choices = new ArrayList<>(randomKits.entrySet());
         var selected = choices.get(server.overworld().random.nextInt(choices.size()));
-        boolean secretSelection = isHidden(selected.getValue()) || secretKits.containsKey(selected.getKey());
-        player.sendSystemMessage(Component.literal(
-            secretSelection ? "✨ Secret kit discovered: " + selected.getKey() + "!" :
-                "Randomly selected kit: " + selected.getKey()
-        ));
+        player.sendSystemMessage(Component.literal("✨ Random kit: " + selected.getKey() + "!"));
         return equipKitData(player, server, selected.getKey(), selected.getValue());
     }
 
     // These built-in kits are generated in memory only: they are never saved to kits.json
+    // and are deliberately excluded from the /kits menu. They are the only random-kit pool. are generated in memory only: they are never saved to kits.json
     // and are deliberately excluded from the /kits menu.
     private Map<String, JsonObject> createSecretKits(MinecraftServer server) {
         Map<String, JsonObject> secret = new LinkedHashMap<>();
