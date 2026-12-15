@@ -6,6 +6,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.JsonOps;
 import net.fabricmc.api.ModInitializer;
@@ -57,6 +58,8 @@ public class KitCraft implements ModInitializer {
     private static Path dataFile;
     private static Path favouritesFile;
     private static Path statsFile;
+    private static Path settingsFile;
+    private static int secretChance = 20;
     private static final Map<String, Long> KIT_EQUIP_COUNTS = new HashMap<>();
     private static final Map<UUID, Set<String>> FAVOURITES = new HashMap<>();
 
@@ -82,6 +85,10 @@ public class KitCraft implements ModInitializer {
                         .then(Commands.argument("category", StringArgumentType.word())
                             .executes(ctx -> setKitCategory(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer(),
                                 StringArgumentType.getString(ctx, "name"), StringArgumentType.getString(ctx, "category"))))))
+                 .then(Commands.literal("secretchance").requires(Commands.hasPermission(Commands.LEVEL_ADMINS))
+                    .then(Commands.argument("percent", IntegerArgumentType.integer(0, 100))
+                        .executes(ctx -> setSecretChance(ctx.getSource().getPlayerOrException(),
+                            ctx.getSource().getServer(), IntegerArgumentType.getInteger(ctx, "percent")))))
                 .then(Commands.literal("stats")
                     .executes(ctx -> showStats(ctx.getSource().getPlayerOrException(), null))
                     .then(Commands.argument("name", StringArgumentType.word())
@@ -102,6 +109,17 @@ public class KitCraft implements ModInitializer {
         KITS.clear();
         favouritesFile = dataFile.getParent().resolve("favourites.json");
         statsFile = dataFile.getParent().resolve("stats.json");
+        settingsFile = dataFile.getParent().resolve("settings.json");
+        secretChance = 20;
+        if (Files.exists(settingsFile)) {
+            try {
+                JsonObject settings = GSON.fromJson(Files.readString(settingsFile), JsonObject.class);
+                if (settings != null && settings.has("secretChance"))
+                    secretChance = Math.max(0, Math.min(100, settings.get("secretChance").getAsInt()));
+            } catch (Exception e) {
+                LOGGER.error("KitCraft could not load settings", e);
+            }
+        }
         if (Files.exists(dataFile)) {
             try {
                 JsonObject root = GSON.fromJson(Files.readString(dataFile), JsonObject.class);
@@ -190,6 +208,24 @@ public class KitCraft implements ModInitializer {
         } catch (IOException e) {
             LOGGER.error("KitCraft could not save kit statistics", e);
         }
+    }
+
+    private int setSecretChance(ServerPlayer player, MinecraftServer server, int percent) {
+        secretChance = percent;
+        if (settingsFile != null) {
+            try {
+                Files.createDirectories(settingsFile.getParent());
+                JsonObject settings = new JsonObject();
+                settings.addProperty("secretChance", secretChance);
+                Files.writeString(settingsFile, GSON.toJson(settings));
+            } catch (IOException e) {
+                LOGGER.error("KitCraft could not save settings", e);
+                player.sendSystemMessage(Component.literal("Could not save settings. Check the server log."));
+                return 0;
+            }
+        }
+        player.sendSystemMessage(Component.literal("Secret kit chance set to " + secretChance + "%."));
+        return Command.SINGLE_SUCCESS;
     }
 
     private int showStats(ServerPlayer player, String requestedName) {
@@ -443,15 +479,17 @@ public class KitCraft implements ModInitializer {
 
     private int equipRandomKit(ServerPlayer player, MinecraftServer server) {
         Map<String, JsonObject> secretKits = createSecretKits(server);
-        List<Map.Entry<String, JsonObject>> choices = new ArrayList<>();
-        for (var entry : KITS.entrySet()) choices.add(entry);
-        for (var entry : secretKits.entrySet()) choices.add(entry);
+        List<Map.Entry<String, JsonObject>> regular = new ArrayList<>(KITS.entrySet());
+        List<Map.Entry<String, JsonObject>> secret = new ArrayList<>(secretKits.entrySet());
 
-        if (choices.isEmpty()) {
+        if (regular.isEmpty() && secret.isEmpty()) {
             player.sendSystemMessage(Component.literal("There are no kits to choose from yet."));
             return 0;
         }
 
+        boolean chooseSecret = regular.isEmpty() || (!secret.isEmpty() && server.overworld().random.nextInt(100) < secretChance);
+        List<Map.Entry<String, JsonObject>> choices = chooseSecret ? secret : regular;
+        if (choices.isEmpty()) choices = regular.isEmpty() ? secret : regular;
         var selected = choices.get(server.overworld().random.nextInt(choices.size()));
         boolean secret = secretKits.containsKey(selected.getKey());
         player.sendSystemMessage(Component.literal(
