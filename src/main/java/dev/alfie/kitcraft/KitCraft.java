@@ -307,19 +307,17 @@ public class KitCraft implements ModInitializer {
             @Override public boolean canTakeItem(Container container, int slot, ItemStack stack) { return false; }
         };
 
-        ItemStack trim = named(Items.GRAY_STAINED_GLASS_PANE.getDefaultInstance(), " ");
+        ItemStack trim = named(Items.BLACK_STAINED_GLASS_PANE.getDefaultInstance(), " ");
+        ItemStack accent = named((hiddenOnly ? Items.PURPLE_STAINED_GLASS_PANE : Items.CYAN_STAINED_GLASS_PANE).getDefaultInstance(), " ");
         for (int i = 0; i < menuSize; i++) display.setItem(i, trim.copy());
 
-        // Header
-        display.setItem(0, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
-        display.setItem(1, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
-        display.setItem(2, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
-        display.setItem(3, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
-        display.setItem(4, named(Items.NETHER_STAR.getDefaultInstance(), "KITCRAFT"));
-        display.setItem(5, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
-        display.setItem(6, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
-        display.setItem(7, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
-        display.setItem(8, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        // Branded header with a distinct accent for the hidden-kit collection.
+        for (int i = 0; i < 9; i++) display.setItem(i, accent.copy());
+        display.setItem(1, named(Items.AMETHYST_SHARD.getDefaultInstance(), hiddenOnly ? "SECRET COLLECTION" : "KIT LIBRARY"));
+        display.setItem(3, named(Items.DIAMOND.getDefaultInstance(), "KITCRAFT"));
+        display.setItem(4, named(Items.NETHER_STAR.getDefaultInstance(), hiddenOnly ? "✦ HIDDEN KITS ✦" : "✦ CHOOSE YOUR KIT ✦"));
+        display.setItem(5, named(Items.EMERALD.getDefaultInstance(), names.size() + " kits on this page"));
+        display.setItem(7, named(Items.AMETHYST_SHARD.getDefaultInstance(), "Click a kit to equip"));
 
         for (int i = 0; i < names.size(); i++) {
             String kitName = names.get(i);
@@ -333,8 +331,10 @@ public class KitCraft implements ModInitializer {
                 LOGGER.warn("Could not load logo for kit '{}'", kitName, e);
             }
             boolean favourite = favourites(player).contains(kitName);
+            String kitCategory = categoryOf(kitData);
             display.setItem(firstKitSlot + i,
-                named(icon, (favourite ? "★ " : "☆ ") + kitName + "  •  Click to equip • Shift-click to favourite"));
+                named(icon, (favourite ? "★ " : "☆ ") + kitName
+                    + "  •  " + kitCategory + "  •  Click to equip  •  Shift-click to favourite"));
         }
 
         if (allNames.isEmpty()) {
@@ -342,18 +342,21 @@ public class KitCraft implements ModInitializer {
                 favouritesOnly ? "No favourite kits yet" : (hiddenOnly ? "No hidden kits created yet" : "No kits created yet")));
         }
 
-        // Footer controls
-        display.setItem(45, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
-        display.setItem(46, named(Items.PAPER.getDefaultInstance(), hiddenOnly ? "Use /kits hidden create <name> to add a hidden kit" : "Use /kits create <name> to create a kit"));
+        // Footer controls: clear icons and concise descriptions.
+        for (int i = 45; i < 54; i++) display.setItem(i, accent.copy());
+        display.setItem(45, named(Items.ARROW.getDefaultInstance(), "Previous page"));
+        display.setItem(46, named(Items.WRITABLE_BOOK.getDefaultInstance(),
+            hiddenOnly ? "Create a hidden kit with /kits hidden create <name>" : "Create a kit with /kits create <name>"));
         display.setItem(47, named(favouritesOnly ? Items.NETHER_STAR.getDefaultInstance() : Items.GOLD_INGOT.getDefaultInstance(),
-            favouritesOnly ? "Show all kits" : "Show favourite kits"));
-        display.setItem(48, named(Items.BOOK.getDefaultInstance(), "Category: " + categoryFilter + " • Click to cycle"));
-        display.setItem(49, named(Items.MAP.getDefaultInstance(),
-            (hiddenOnly ? "Hidden kits • " : (favouritesOnly ? "Favourites • " : "All kits • ")) + categoryFilter + " • Page " + (page + 1) + " of " + pageCount + "  •  " + allNames.size() + " kits"));
-        display.setItem(50, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
-        display.setItem(51, named(Items.CLOCK.getDefaultInstance(), "Random kit"));
-        display.setItem(52, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
-        display.setItem(53, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+            favouritesOnly ? "★ Showing favourites • Click for all" : "☆ Click to show favourites"));
+        display.setItem(48, named(Items.ENCHANTED_BOOK.getDefaultInstance(), "Category filter: " + categoryFilter + " • Click to cycle"));
+        display.setItem(49, named(Items.COMPASS.getDefaultInstance(),
+            (hiddenOnly ? "Hidden collection" : (favouritesOnly ? "Favourite kits" : "All kits"))
+                + " • " + allNames.size() + " kits • Page " + (page + 1) + "/" + pageCount));
+        display.setItem(50, named(Items.PAPER.getDefaultInstance(), "Shift-click any kit to favourite it"));
+        display.setItem(51, named(Items.ENDER_EYE.getDefaultInstance(), "🎲 Random kit • Roll the dice"));
+        display.setItem(52, named(Items.PAPER.getDefaultInstance(), "Click a kit to equip it"));
+        display.setItem(53, named(Items.ARROW.getDefaultInstance(), "Next page"));
 
         if (page > 0) {
             display.setItem(45, named(Items.ARROW.getDefaultInstance(), "Previous page"));
@@ -427,8 +430,17 @@ public class KitCraft implements ModInitializer {
             display.setItem(i, named(Items.GRAY_STAINED_GLASS_PANE.getDefaultInstance(), " "));
         }
         display.setItem(13, ItemStack.EMPTY);
-        display.setItem(22, named(Items.LIME_DYE.getDefaultInstance(), "SAVE KIT"));
-        display.setItem(4, named(Items.NAME_TAG.getDefaultInstance(), "Kit: " + name));
+        display.setItem(22, named(Items.EMERALD_BLOCK.getDefaultInstance(), "✓ SAVE KIT"));
+        display.setItem(4, named(Items.NAME_TAG.getDefaultInstance(), "✦ Kit: " + name));
+        display.setItem(10, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        display.setItem(11, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        display.setItem(12, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        display.setItem(14, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        display.setItem(15, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        display.setItem(16, named(Items.LIGHT_BLUE_STAINED_GLASS_PANE.getDefaultInstance(), " "));
+        display.setItem(13, named(Items.CHEST.getDefaultInstance(), "Place kit icon here"));
+        display.setItem(20, named(Items.PAPER.getDefaultInstance(), "Choose an item as the kit's menu icon"));
+        display.setItem(24, named(Items.EMERALD.getDefaultInstance(), "Click SAVE KIT when ready"));
         player.openMenu(new SimpleMenuProvider((id, inventory, ignored) ->
             new ChestMenu(MenuType.GENERIC_9x3, id, inventory, display, 3) {
                 @Override public void clicked(int slotId, int button, ClickType clickType, Player clickedPlayer) {
