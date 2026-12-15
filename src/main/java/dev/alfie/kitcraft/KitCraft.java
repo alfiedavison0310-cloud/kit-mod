@@ -273,17 +273,30 @@ public class KitCraft implements ModInitializer {
         JsonObject kit = new JsonObject();
         JsonArray items = new JsonArray();
         for (int i = 0; i < 36; i++) {
-            items.add(ItemStack.CODEC.encodeStart(ops, inv.getItem(i)).getOrThrow());
+            items.add(encodeStack(ops, inv.getItem(i)));
         }
         kit.add("inventory", items);
         JsonArray armour = new JsonArray();
         for (EquipmentSlot slot : ARMOUR_SLOTS) {
-            armour.add(ItemStack.CODEC.encodeStart(ops, player.getItemBySlot(slot)).getOrThrow());
+            armour.add(encodeStack(ops, player.getItemBySlot(slot)));
         }
         kit.add("armour", armour);
-        kit.add("offhand", ItemStack.CODEC.encodeStart(ops, player.getItemBySlot(EquipmentSlot.OFFHAND)).getOrThrow());
+        kit.add("offhand", encodeStack(ops, player.getItemBySlot(EquipmentSlot.OFFHAND)));
         kit.add("logo", ItemStack.CODEC.encodeStart(ops, logo.copy()).getOrThrow());
         return kit;
+    }
+
+    // ItemStack.CODEC rejects empty stacks, so represent empty inventory slots as {} in JSON.
+    private com.google.gson.JsonElement encodeStack(DynamicOps<com.google.gson.JsonElement> ops, ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return new JsonObject();
+        return ItemStack.CODEC.encodeStart(ops, stack).getOrThrow();
+    }
+
+    private ItemStack decodeStack(DynamicOps<com.google.gson.JsonElement> ops, com.google.gson.JsonElement data) {
+        if (data == null || data.isJsonNull() || (data.isJsonObject() && data.getAsJsonObject().size() == 0)) {
+            return ItemStack.EMPTY;
+        }
+        return ItemStack.CODEC.parse(ops, data).getOrThrow();
     }
 
     private int equipRandomKit(ServerPlayer player, MinecraftServer server) {
@@ -416,16 +429,16 @@ public class KitCraft implements ModInitializer {
         for (int i = 0; i < 36; i++) {
             ItemStack stack = i < inventory.length && inventory[i] != null
                 ? inventory[i] : ItemStack.EMPTY;
-            items.add(ItemStack.CODEC.encodeStart(registryOps, stack).getOrThrow());
+            items.add(encodeStack(registryOps, stack));
         }
         kit.add("inventory", items);
         JsonArray armourItems = new JsonArray();
         for (int i = 0; i < ARMOUR_SLOTS.length; i++) {
             ItemStack stack = i < armour.length && armour[i] != null ? armour[i] : ItemStack.EMPTY;
-            armourItems.add(ItemStack.CODEC.encodeStart(registryOps, stack).getOrThrow());
+            armourItems.add(encodeStack(registryOps, stack));
         }
         kit.add("armour", armourItems);
-        kit.add("offhand", ItemStack.CODEC.encodeStart(registryOps, offhand).getOrThrow());
+        kit.add("offhand", encodeStack(registryOps, offhand));
         return kit;
     }
 
@@ -472,13 +485,13 @@ public class KitCraft implements ModInitializer {
             JsonArray armour = kit.getAsJsonArray("armour");
             ItemStack[] decodedItems = new ItemStack[36];
             for (int i = 0; i < Math.min(36, items.size()); i++) {
-                decodedItems[i] = ItemStack.CODEC.parse(ops, items.get(i)).getOrThrow();
+                decodedItems[i] = decodeStack(ops, items.get(i));
             }
             ItemStack[] decodedArmour = new ItemStack[ARMOUR_SLOTS.length];
             for (int i = 0; i < Math.min(ARMOUR_SLOTS.length, armour.size()); i++) {
-                decodedArmour[i] = ItemStack.CODEC.parse(ops, armour.get(i)).getOrThrow();
+                decodedArmour[i] = decodeStack(ops, armour.get(i));
             }
-            ItemStack offhand = ItemStack.CODEC.parse(ops, kit.get("offhand")).getOrThrow();
+            ItemStack offhand = decodeStack(ops, kit.get("offhand"));
             inv.clearContent();
             for (int i = 0; i < decodedItems.length; i++) if (decodedItems[i] != null) inv.setItem(i, decodedItems[i]);
             for (int i = 0; i < decodedArmour.length; i++) if (decodedArmour[i] != null) player.setItemSlot(ARMOUR_SLOTS[i], decodedArmour[i]);
