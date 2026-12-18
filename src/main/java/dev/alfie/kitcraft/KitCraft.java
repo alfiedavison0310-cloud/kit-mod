@@ -111,6 +111,8 @@ public class KitCraft implements ModInitializer {
                             StringArgumentType.getString(ctx, "name")))))
                 .then(Commands.literal("random")
                     .executes(ctx -> equipRandomKit(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer()))
+                    .then(Commands.literal("all").requires(KitCraft::isOperator)
+                        .executes(ctx -> equipRandomKitToEveryone(ctx.getSource().getPlayerOrException(), ctx.getSource().getServer())))
                     .then(Commands.literal("create").requires(KitCraft::isOperator)
                         .then(Commands.argument("name", StringArgumentType.word())
                             .executes(ctx -> openCreateMenu(ctx.getSource().getPlayerOrException(),
@@ -809,6 +811,26 @@ public class KitCraft implements ModInitializer {
             ? "No random-pool kits yet. Create one with /kit random create <name>."
             : "Admin random-kit pool (" + names.size() + "): " + String.join(", ", names)));
         return Command.SINGLE_SUCCESS;
+    }
+
+    private int equipRandomKitToEveryone(ServerPlayer actor, MinecraftServer server) {
+        List<ServerPlayer> onlinePlayers = new ArrayList<>(server.getPlayerList().getPlayers());
+        if (onlinePlayers.isEmpty()) {
+            actor.sendSystemMessage(Component.literal("There are no players online."));
+            return 0;
+        }
+        int equipped = 0;
+        for (ServerPlayer target : onlinePlayers) {
+            // Call the normal random-kit flow separately for each player so
+            // every player receives an independent random selection.
+            if (equipRandomKit(target, server) == Command.SINGLE_SUCCESS) equipped++;
+        }
+        server.getPlayerList().broadcastSystemMessage(
+            Component.literal(actor.getGameProfile().name() + " gave everyone a separately selected random kit!"),
+            false
+        );
+        actor.sendSystemMessage(Component.literal("Random kits assigned to " + equipped + " of " + onlinePlayers.size() + " online players."));
+        return equipped > 0 ? Command.SINGLE_SUCCESS : 0;
     }
 
     private int equipKitToEveryone(ServerPlayer actor, MinecraftServer server, String name) {
