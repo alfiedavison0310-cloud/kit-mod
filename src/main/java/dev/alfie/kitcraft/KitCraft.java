@@ -168,6 +168,32 @@ public class KitCraft implements ModInitializer {
                 LOGGER.error("Ino Armoury could not load kits", e);
             }
         }
+
+        // Load the permanent Hidden and Random collections bundled inside the mod JAR.
+        // Bundled definitions take precedence over same-named world entries so they
+        // cannot be replaced by editing the local kits.json file.
+        try (var bundledStream = KitCraft.class.getResourceAsStream("/data/inoarmoury/builtin_kits.json")) {
+            if (bundledStream == null) {
+                LOGGER.error("Bundled Ino Armoury kit collection is missing from the mod JAR.");
+            } else {
+                JsonObject bundledRoot = GSON.fromJson(
+                    new java.io.InputStreamReader(bundledStream, java.nio.charset.StandardCharsets.UTF_8),
+                    JsonObject.class
+                );
+                if (bundledRoot != null) {
+                    for (var entry : bundledRoot.entrySet()) {
+                        if (entry.getValue().isJsonObject()) {
+                            JsonObject kit = entry.getValue().getAsJsonObject();
+                            kit.addProperty("protected", true);
+                            KITS.put(entry.getKey().toLowerCase(Locale.ROOT), kit);
+                        }
+                    }
+                    LOGGER.info("Loaded {} permanent built-in Hidden and Random Kits.", bundledRoot.size());
+                }
+            }
+        } catch (Exception e) {
+            LOGGER.error("Ino Armoury could not load its bundled kit collection", e);
+        }
         KIT_EQUIP_COUNTS.clear();
         if (Files.exists(statsFile)) {
             try {
