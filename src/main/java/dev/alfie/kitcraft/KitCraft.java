@@ -704,7 +704,7 @@ public class KitCraft implements ModInitializer {
         for (int i = 0; i < 9; i++) display.setItem(i, accent.copy());
         display.setItem(1, named(Items.NETHER_STAR.getDefaultInstance(), "RANDOM KIT MANAGEMENT"));
         display.setItem(4, named(Items.REDSTONE.getDefaultInstance(), "INO ARMOURY • ADMIN"));
-        display.setItem(7, named(Items.PAPER.getDefaultInstance(), "Click a kit to cycle rarity"));
+        display.setItem(7, named(Items.PAPER.getDefaultInstance(), "Click a kit to cycle rarity • Kits are locked"));
         for (int i = 0; i < names.size(); i++) {
             String kitName = names.get(i);
             JsonObject kit = KITS.get(kitName);
@@ -716,7 +716,7 @@ public class KitCraft implements ModInitializer {
                 LOGGER.warn("Could not load random-kit icon for '{}'", kitName, e);
             }
             display.setItem(firstKitSlot + i, named(icon,
-                kitName + " • " + rarity + " • Click: change rarity • Shift-click: delete"));
+                kitName + " • " + rarity + " • Click: change rarity • LOCKED"));
         }
         if (allNames.isEmpty()) {
             display.setItem(22, named(Items.BARRIER.getDefaultInstance(), "No Random Kits yet"));
@@ -726,7 +726,7 @@ public class KitCraft implements ModInitializer {
         display.setItem(47, named(Items.WRITABLE_BOOK.getDefaultInstance(), "Create with /kit random create <name>"));
         display.setItem(49, named(Items.COMPASS.getDefaultInstance(),
             "Random Kits: " + allNames.size() + " • Page " + (page + 1) + "/" + pageCount));
-        display.setItem(51, named(Items.PAPER.getDefaultInstance(), "Shift-click a kit, then confirm deletion"));
+        display.setItem(51, named(Items.BARRIER.getDefaultInstance(), "Random Kits cannot be deleted"));
         display.setItem(53, named(Items.ARROW.getDefaultInstance(), "Next page"));
         player.openMenu(new SimpleMenuProvider((id, inventory, ignored) ->
             new ChestMenu(MenuType.GENERIC_9x6, id, inventory, display, 6) {
@@ -743,20 +743,16 @@ public class KitCraft implements ModInitializer {
                         int index = slotId - firstKitSlot;
                         if (index >= 0 && index < names.size()) {
                             String kitName = names.get(index);
-                            if (clickType == ClickType.QUICK_MOVE) {
-                                openRandomKitDeleteConfirm(player, server, kitName, page);
-                            } else {
-                                JsonObject kit = KITS.get(kitName);
-                                if (kit != null && isRandomKit(kit)) {
-                                    String current = kit.has("rarity") ? kit.get("rarity").getAsString() : "Basic";
-                                    List<String> tiers = new ArrayList<>(RANDOM_RARITY_WEIGHTS.keySet());
-                                    int next = (tiers.indexOf(current) + 1) % tiers.size();
-                                    kit.addProperty("rarity", tiers.get(next));
-                                    save(server);
-                                    player.sendSystemMessage(Component.literal("Set '" + kitName + "' to " + tiers.get(next) + "."));
-                                }
-                                openRandomKitManager(player, server, page);
+                            JsonObject kit = KITS.get(kitName);
+                            if (kit != null && isRandomKit(kit)) {
+                                String current = kit.has("rarity") ? kit.get("rarity").getAsString() : "Basic";
+                                List<String> tiers = new ArrayList<>(RANDOM_RARITY_WEIGHTS.keySet());
+                                int next = (tiers.indexOf(current) + 1) % tiers.size();
+                                kit.addProperty("rarity", tiers.get(next));
+                                save(server);
+                                player.sendSystemMessage(Component.literal("Set '" + kitName + "' to " + tiers.get(next) + ". Random Kits are locked and cannot be deleted."));
                             }
+                            openRandomKitManager(player, server, page);
                         }
                         return;
                     }
@@ -833,8 +829,11 @@ public class KitCraft implements ModInitializer {
 
 
     private boolean isProtected(JsonObject kit) {
-        return kit != null && kit.has("protected") && kit.get("protected").isJsonPrimitive()
-            && kit.get("protected").getAsBoolean();
+        // Hidden and Random collections are permanent parts of Ino Armoury.
+        // The explicit flag also supports protecting ordinary user-created kits.
+        return kit != null && (isHidden(kit) || isRandomKit(kit)
+            || (kit.has("protected") && kit.get("protected").isJsonPrimitive()
+                && kit.get("protected").getAsBoolean()));
     }
 
     private int setKitProtection(ServerPlayer player, MinecraftServer server, String name, boolean protect) {
@@ -842,6 +841,10 @@ public class KitCraft implements ModInitializer {
         JsonObject kit = KITS.get(key);
         if (kit == null) {
             player.sendSystemMessage(Component.literal("That kit does not exist."));
+            return 0;
+        }
+        if (!protect && (isHidden(kit) || isRandomKit(kit))) {
+            player.sendSystemMessage(Component.literal("Hidden Kits and Random Kits are permanently protected and cannot be unprotected."));
             return 0;
         }
         kit.addProperty("protected", protect);
